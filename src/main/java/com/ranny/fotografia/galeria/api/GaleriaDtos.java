@@ -138,7 +138,8 @@ public final class GaleriaDtos {
     ) {
         public static MidiaResponse de(MidiaGaleria midia, String thumbUrl, String webUrl,
                                        String originalUrl, String editadaUrl,
-                                       boolean editadaProcessando, boolean previaMarcada) {
+                                       boolean editadaProcessando, boolean previaMarcada,
+                                       boolean disponivelParaDownload) {
             return new MidiaResponse(
                     midia.getId(),
                     midia.getTipo().valor(),
@@ -162,7 +163,7 @@ public final class GaleriaDtos {
                     editadaProcessando,
                     previaMarcada,
                     midia.getLiberadaEm(),
-                    midia.estaLiberada(),
+                    disponivelParaDownload,
                     midia.isLiberacaoAutomatica(),
                     midia.getAuditoria().getCriadoEm());
         }

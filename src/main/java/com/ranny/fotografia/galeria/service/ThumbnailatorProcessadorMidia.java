@@ -14,15 +14,16 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
  * Implementacao Java de derivados de foto.
  *
  * <p>Gera thumb (400 px) e web (1600 px) em JPEG, preservando proporcao e
- * aplicando fundo branco quando a origem tem transparencia. Para cada tamanho
- * tambem gera uma versao com marca d'agua do estudio; o arquivo limpo continua
- * sendo o unico usado no download.
+ * aplicando fundo branco quando a origem tem transparencia. Quando solicitado,
+ * tambem gera as versoes com marca d'agua do estudio. A versao final editada
+ * usa apenas as versoes limpas; o arquivo limpo e o unico usado no download.
  */
 @Component
 public class ThumbnailatorProcessadorMidia implements ProcessadorMidia {
@@ -32,7 +33,8 @@ public class ThumbnailatorProcessadorMidia implements ProcessadorMidia {
     private static final String MARCA_PADRAO = "Estudio";
 
     @Override
-    public Resultado processar(byte[] conteudo, String nomeOriginal, String marcaDagua) {
+    public Resultado processar(byte[] conteudo, String nomeOriginal, String marcaDagua,
+                               boolean gerarPreviasMarcadas) {
         try {
             BufferedImage original = ImageIO.read(new ByteArrayInputStream(conteudo));
             if (original == null) {
@@ -40,14 +42,16 @@ public class ThumbnailatorProcessadorMidia implements ProcessadorMidia {
                         "Nao foi possivel decodificar a imagem enviada.");
             }
 
-            Derivado thumb = gerar(original, THUMB, "thumb-400.jpg", "THUMB", false, marcaDagua);
-            Derivado web = gerar(original, WEB, "web-1600.jpg", "WEB", false, marcaDagua);
-            Derivado thumbMarcada = gerar(original, THUMB, "thumb-400-marca.jpg",
-                    "THUMB", true, marcaDagua);
-            Derivado webMarcada = gerar(original, WEB, "web-1600-marca.jpg",
-                    "WEB", true, marcaDagua);
-            return new Resultado(original.getWidth(), original.getHeight(),
-                    List.of(thumb, web, thumbMarcada, webMarcada));
+            List<Derivado> derivados = new ArrayList<>();
+            derivados.add(gerar(original, THUMB, "thumb-400.jpg", "THUMB", false, marcaDagua));
+            derivados.add(gerar(original, WEB, "web-1600.jpg", "WEB", false, marcaDagua));
+            if (gerarPreviasMarcadas) {
+                derivados.add(gerar(original, THUMB, "thumb-400-marca.jpg",
+                        "THUMB", true, marcaDagua));
+                derivados.add(gerar(original, WEB, "web-1600-marca.jpg",
+                        "WEB", true, marcaDagua));
+            }
+            return new Resultado(original.getWidth(), original.getHeight(), derivados);
         } catch (IOException ex) {
             throw new ArquivoInvalidoException("IMAGEM_INVALIDA",
                     "Falha ao processar a imagem: " + ex.getMessage());

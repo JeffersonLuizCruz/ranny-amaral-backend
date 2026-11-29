@@ -9,7 +9,7 @@ package com.ranny.fotografia.contrato;
  */
 public interface EstudioConsulta {
 
-    /** Nome exibido nas paginas publicas e aplicado nas previas das fotos. */
+    /** Nome exibido nas paginas publicas e aplicado nas previas das fotos em edicao. */
     String nome();
 
     DadosPagamentoExtras dadosPagamentoExtras();

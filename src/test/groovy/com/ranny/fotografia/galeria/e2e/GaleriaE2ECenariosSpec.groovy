@@ -117,7 +117,7 @@ class GaleriaE2ECenariosSpec extends Specification {
                 "prontas=${d.galeria.fotosProntas}; liberadas=${d.galeria.fotosLiberadas}"
         r.detalhe = "pacote=${d.pacoteNome}; " +
                 "PRONTA disponíveis=${pub.midias.count { it.disponivelParaDownload }}; " +
-                "prévia marcada=${pub.midias.every { it.previaMarcada }}"
+                "prévias finais limpas=${pub.midias.findAll { it.finalidade == 'pronta' }.every { !it.previaMarcada }}"
 
         then:
         d.selecao.fotosExtras == 0
@@ -400,10 +400,10 @@ class GaleriaE2ECenariosSpec extends Specification {
         marcarPassou(r)
     }
 
-    def "S18/S19 — entrega final, ZIP e marca d'água"() {
+    def "S18/S19 — entrega final, ZIP e prévia limpa"() {
         given:
-        def r = resultado("S18/S19", "Cliente S18", "Entrega, ZIP e marca d'água",
-                "entrega concluída, ZIP 8 arquivos, prévia marcada e download limpo")
+        def r = resultado("S18/S19", "Cliente S18", "Entrega, ZIP e prévia limpa",
+                "entrega concluída, ZIP 8 arquivos, prévias finais limpas e download limpo")
         def p = prepararGaleria("Cliente S18", 5, 3)
         selecionar(p.linkToken, p.edicaoIds + p.prontaIds)
         isentarExtras(p.galeriaId)
@@ -433,14 +433,15 @@ class GaleriaE2ECenariosSpec extends Specification {
         def d = detalhe(p.galeriaId)
 
         r.obtido = "status=${d.galeria.status}; zip=${contarEntradasZip(zip.response.contentAsByteArray)}; " +
-                "marcadas=${pub.midias.every { it.previaMarcada }}; download=${download.url != null}"
+                "previasMarcadas=${pub.midias.count { it.previaMarcada }}; download=${download.url != null}"
         r.detalhe = "originalUrl/editadaUrl nulos=" +
                 pub.midias.every { it.originalUrl == null && it.editadaUrl == null }
 
         then:
         d.galeria.status == "entregue"
         contarEntradasZip(zip.response.contentAsByteArray) == 8
-        pub.midias.every { it.previaMarcada }
+        pub.midias.every { !it.previaMarcada }
+        pub.midias.every { !it.thumbUrl.contains("marca") }
         pub.midias.every { it.originalUrl == null && it.editadaUrl == null }
         download.url != null
         marcarPassou(r)

@@ -77,4 +77,20 @@ class MidiaGaleriaSpec extends Specification {
         midia.status == MidiaStatus.DISPONIVEL
         midia.erroProcessamento == 'falha apenas dos editados'
     }
+
+    def "video disponivel e baixavel sem liberacao; foto nao"() {
+        given:
+        def video = MidiaGaleria.criar(
+                'g1', MidiaTipo.VIDEO, 'arquivo-video', 'video.mp4', 'video/mp4',
+                1024, 1)
+        def foto = MidiaGaleria.criar(
+                'g1', MidiaTipo.FOTO, 'arquivo-foto', 'foto.jpg', 'image/jpeg',
+                1024, 1)
+        foto.disponivel(1200, 800, null)
+
+        expect:
+        video.baixavelSemLiberacao()
+        !video.estaLiberada()
+        !foto.baixavelSemLiberacao()
+    }
 }

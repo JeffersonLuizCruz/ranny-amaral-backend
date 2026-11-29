@@ -8,6 +8,7 @@ import com.ranny.fotografia.galeria.model.MidiaStatus
 import com.ranny.fotografia.galeria.model.MidiaTipo
 import com.ranny.fotografia.contrato.repository.EstudioConfigRepository
 import com.ranny.fotografia.galeria.repository.DownloadGaleriaRepository
+import com.ranny.fotografia.galeria.repository.GaleriaRepository
 import com.ranny.fotografia.galeria.repository.MidiaGaleriaRepository
 import com.ranny.fotografia.pacote.model.FaixaFotoExtra
 import com.ranny.fotografia.pacote.repository.PacoteRepository
@@ -60,6 +61,9 @@ class GaleriaControllerSpec extends Specification {
 
     @Autowired
     MidiaGaleriaRepository midiaRepository
+
+    @Autowired
+    GaleriaRepository galeriaRepository
 
     @Autowired
     DownloadGaleriaRepository downloadRepository
@@ -178,6 +182,136 @@ class GaleriaControllerSpec extends Specification {
         excesso.response.status == 422
         JsonCorpo.mapa(excesso).codigo == "VIDEOS_INVALIDOS"
         aceita.videosSelecionados == 1
+    }
+
+    def "video sem cota no pacote fica baixavel assim que a galeria e publicada"() {
+        given:
+        def preparado = criarGaleriaComFoto("Cliente Video Sem Pacote")
+        def videoId = enviarVideo(preparado.galeriaId, "video.mp4",
+                "0000ftypisom-video".bytes)
+        def link = JsonCorpo.mapa(mockMvc.perform(
+                post("/api/v1/galerias/${preparado.galeriaId}/selecao/publicar"))
+                .andExpect(status().isOk())
+                .andReturn())
+
+        when:
+        def publico = JsonCorpo.mapa(mockMvc.perform(
+                get("/api/v1/public/galerias/${link.token}"))
+                .andExpect(status().isOk())
+                .andReturn())
+        def video = publico.midias.find { it.id == videoId }
+        def download = JsonCorpo.mapa(mockMvc.perform(
+                post("/api/v1/public/galerias/${link.token}/download")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(JsonCorpo.json([midiaId: videoId, versao: "auto"])))
+                .andExpect(status().isOk())
+                .andReturn())
+
+        then:
+        publico.galeria.videosInclusos == 0
+        video != null
+        video.disponivelParaDownload
+        video.liberadaEm == null
+        download.url != null
+    }
+
+    def "publica galeria com menos videos enviados do que o pacote inclui"() {
+        given:
+        def preparado = criarGaleriaComFoto("Cliente Video Incompleto", "edicao", 1, 2)
+        enviarVideo(preparado.galeriaId, "video.mp4", "0000ftypisom-video".bytes)
+
+        when:
+        def link = mockMvc.perform(
+                post("/api/v1/galerias/${preparado.galeriaId}/selecao/publicar"))
+                .andReturn()
+
+        then:
+        link.response.status == 200
+    }
+
+    def "video continua exposto e baixavel depois da selecao sem ter sido escolhido"() {
+        given:
+        def preparado = criarGaleriaComFoto("Cliente Video Fora Selecao")
+        def videoId = enviarVideo(preparado.galeriaId, "video.mp4",
+                "0000ftypisom-video".bytes)
+        def link = JsonCorpo.mapa(mockMvc.perform(
+                post("/api/v1/galerias/${preparado.galeriaId}/selecao/publicar"))
+                .andExpect(status().isOk())
+                .andReturn())
+        mockMvc.perform(post("/api/v1/public/galerias/${link.token}/selecao")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        fotoIds : [preparado.midiaId],
+                        videoIds: []])))
+                .andExpect(status().isOk())
+
+        when:
+        def publico = JsonCorpo.mapa(mockMvc.perform(
+                get("/api/v1/public/galerias/${link.token}"))
+                .andExpect(status().isOk())
+                .andReturn())
+        def video = publico.midias.find { it.id == videoId }
+        def download = mockMvc.perform(
+                post("/api/v1/public/galerias/${link.token}/download")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(JsonCorpo.json([midiaId: videoId, versao: "auto"])))
+                .andExpect(status().isOk())
+                .andReturn()
+
+        then:
+        video != null
+        video.disponivelParaDownload
+        JsonCorpo.mapa(download).url != null
+    }
+
+    def "video baixa mesmo com extras pendentes, mas a foto continua bloqueada"() {
+        given:
+        def preparado = prepararGaleriaComSelecao(
+                "Cliente Video Com Extras", true, true, true)
+
+        when:
+        def videoDownload = mockMvc.perform(
+                post("/api/v1/public/galerias/${preparado.linkToken}/download")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(JsonCorpo.json([
+                                midiaId: preparado.videoId, versao: "auto"])))
+                .andReturn()
+        def fotoDownload = mockMvc.perform(
+                post("/api/v1/public/galerias/${preparado.linkToken}/download")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(JsonCorpo.json([
+                                midiaId: preparado.midiaId, versao: "auto"])))
+                .andReturn()
+
+        then:
+        videoDownload.response.status == 200
+        fotoDownload.response.status == 422
+        JsonCorpo.mapa(fotoDownload).codigo == "EXTRAS_PENDENTES"
+    }
+
+    def "video nao baixa quando a galeria esta cancelada"() {
+        given:
+        def preparado = criarGaleriaComFoto("Cliente Video Cancelado")
+        def videoId = enviarVideo(preparado.galeriaId, "video.mp4",
+                "0000ftypisom-video".bytes)
+        def link = JsonCorpo.mapa(mockMvc.perform(
+                post("/api/v1/galerias/${preparado.galeriaId}/selecao/publicar"))
+                .andExpect(status().isOk())
+                .andReturn())
+        def galeria = galeriaRepository.findById(preparado.galeriaId).get()
+        galeria.cancelar()
+        galeriaRepository.saveAndFlush(galeria)
+
+        when:
+        def resultado = mockMvc.perform(
+                post("/api/v1/public/galerias/${link.token}/download")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(JsonCorpo.json([midiaId: videoId, versao: "auto"])))
+                .andReturn()
+
+        then:
+        resultado.response.status == 422
+        JsonCorpo.mapa(resultado).codigo == "ENTREGA_INDISPONIVEL"
     }
 
     def "fluxo completo de galeria: upload, selecao e entrega"() {
@@ -589,10 +723,31 @@ class GaleriaControllerSpec extends Specification {
         then:
         publica.midias[0].originalUrl == null
         publica.midias[0].editadaUrl == null
-        publica.midias[0].previaMarcada
-        publica.midias[0].thumbUrl.contains('marca')
+        !publica.midias[0].previaMarcada
+        !publica.midias[0].thumbUrl.contains('marca')
+        publica.midias[0].thumbUrl.contains('/editadas/')
         publica.midias[0].thumbUrl.contains('op=preview')
         publica.midias[0].webUrl.contains('op=preview')
+    }
+
+    def "foto ainda em edicao mantem previa marcada no link publico"() {
+        given:
+        def preparado = criarGaleriaComFoto("Cliente Previa Marcada")
+        def link = JsonCorpo.mapa(mockMvc.perform(
+                post("/api/v1/galerias/${preparado.galeriaId}/selecao/publicar"))
+                .andExpect(status().isOk())
+                .andReturn())
+
+        when:
+        def publica = JsonCorpo.mapa(mockMvc.perform(
+                get("/api/v1/public/galerias/${link.token}"))
+                .andExpect(status().isOk())
+                .andReturn())
+
+        then:
+        publica.midias[0].previaMarcada
+        publica.midias[0].thumbUrl.contains("marca")
+        publica.midias[0].webUrl.contains("marca")
     }
 
     def "foto pronta na origem fica disponivel para download sem raw"() {
@@ -622,8 +777,9 @@ class GaleriaControllerSpec extends Specification {
         publica.midias[0].disponivelParaDownload
         publica.midias[0].originalUrl == null
         publica.midias[0].editadaUrl == null
-        publica.midias[0].previaMarcada
-        publica.midias[0].thumbUrl.contains("marca")
+        !publica.midias[0].previaMarcada
+        !publica.midias[0].thumbUrl.contains("marca")
+        publica.midias[0].thumbUrl.contains("thumb-400.jpg")
         JsonCorpo.mapa(download).url != null
         zip.response.contentAsByteArray.length > 0
     }

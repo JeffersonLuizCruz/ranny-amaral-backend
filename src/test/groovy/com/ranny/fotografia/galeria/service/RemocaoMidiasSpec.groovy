@@ -179,18 +179,18 @@ class RemocaoMidiasSpec extends Specification {
         midiaRepository.findById(segunda.id).get().status != MidiaStatus.REMOVIDA
     }
 
-    def "bloqueia upload de video quando o pacote nao inclui video"() {
+    def "permite iniciar upload de video mesmo sem video no pacote"() {
         given:
         def galeria = galeriaRepository.save(criarGaleria("sem-video", 0))
         def request = new GaleriaDtos.IniciarMidiaUploadRequest(
                 "video.mp4", "video/mp4", 1024, "a" * 64, "video", "edicao")
 
         when:
-        galeriaService.iniciarUpload(galeria.id, request)
+        def sessao = galeriaService.iniciarUpload(galeria.id, request)
 
         then:
-        def erro = thrown(RegraDeNegocioException)
-        erro.codigo == "VIDEOS_NAO_INCLUSOS"
+        sessao.arquivoId() != null
+        sessao.estrategia() != null
     }
 
     private MidiaGaleria criarMidia(Galeria galeria, MidiaTipo tipo, String nome, int ordem) {

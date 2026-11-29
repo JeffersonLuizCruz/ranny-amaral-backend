@@ -21,7 +21,7 @@ class ThumbnailatorProcessadorMidiaSpec extends Specification {
 
         when:
         def resultado = new ThumbnailatorProcessadorMidia()
-                .processar(saida.toByteArray(), 'foto.jpg', 'Estudio Teste')
+                .processar(saida.toByteArray(), 'foto.jpg', 'Estudio Teste', true)
 
         then:
         resultado.derivados().size() == 4
@@ -34,5 +34,25 @@ class ThumbnailatorProcessadorMidiaSpec extends Specification {
                         .conteudo(),
                 resultado.derivados().find { it.tipo() == 'THUMB' && it.marcada() }
                         .conteudo())
+    }
+
+    def "versao editada gera apenas derivados limpos"() {
+        given:
+        def imagem = new BufferedImage(200, 140, BufferedImage.TYPE_INT_RGB)
+        def graphics = imagem.createGraphics()
+        graphics.setColor(new Color(40, 80, 120))
+        graphics.fillRect(0, 0, imagem.width, imagem.height)
+        graphics.dispose()
+        def saida = new ByteArrayOutputStream()
+        ImageIO.write(imagem, 'jpg', saida)
+
+        when:
+        def resultado = new ThumbnailatorProcessadorMidia()
+                .processar(saida.toByteArray(), 'editada.jpg', 'Estudio Teste', false)
+
+        then:
+        resultado.derivados().size() == 2
+        resultado.derivados().every { !it.marcada() }
+        resultado.derivados().collect { it.tipo() }.toSet() == ['THUMB', 'WEB'] as Set
     }
 }

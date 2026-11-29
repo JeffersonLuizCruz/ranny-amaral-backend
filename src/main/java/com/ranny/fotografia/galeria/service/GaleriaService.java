@@ -277,7 +277,6 @@ public class GaleriaService implements GaleriaConsulta {
             throw new RegraDeNegocioException("TIPO_MIDIA_INVALIDO",
                     "Informe o tipo da midia: foto ou video.");
         }
-        validarVideoIncluso(galeria, tipo);
         finalidadeUpload(request.finalidade(), tipo);
         ArquivoFinalidade finalidade = tipo == MidiaTipo.FOTO
                 ? ArquivoFinalidade.FOTO_ORIGINAL
@@ -304,7 +303,6 @@ public class GaleriaService implements GaleriaConsulta {
             throw new RegraDeNegocioException("TIPO_MIDIA_INVALIDO",
                     "Informe o tipo da midia: foto ou video.");
         }
-        validarVideoIncluso(galeria, tipo);
         MidiaFinalidade finalidadeMidia = finalidadeUpload(request.finalidade(), tipo);
         ArquivoFinalidade finalidade = tipo == MidiaTipo.FOTO
                 ? ArquivoFinalidade.FOTO_ORIGINAL
@@ -1444,7 +1442,7 @@ public class GaleriaService implements GaleriaConsulta {
                 && galeria.getStatus() != GaleriaStatus.EM_SELECAO
                 && galeria.getStatus() != GaleriaStatus.AGUARDANDO_UPLOAD;
         List<MidiaGaleria> midias = selecaoEnviada
-                ? midiasDaSelecao(galeria.getId())
+                ? comVideosDisponiveis(galeria.getId(), midiasDaSelecao(galeria.getId()))
                 : midiaRepository.findByGaleriaIdAndStatusNotOrderByOrdemAsc(
                         galeria.getId(), MidiaStatus.REMOVIDA);
         List<MidiaGaleria> selecionadas = selecao == null
@@ -1453,7 +1451,7 @@ public class GaleriaService implements GaleriaConsulta {
         int fotosSelecionadas = contarTipo(selecionadas, MidiaTipo.FOTO);
         int fotosLiberadas = contarTipoLiberado(selecionadas, MidiaTipo.FOTO);
         int videosSelecionados = contarTipo(selecionadas, MidiaTipo.VIDEO);
-        int videosLiberados = contarTipoLiberado(selecionadas, MidiaTipo.VIDEO);
+        int videosLiberados = contarTipoDisponivel(midias, MidiaTipo.VIDEO);
 
         // Links antigos de ENTREGA continuam expondo o original para a pagina
         // legada. O link unico nunca revela RAW; o download resolve a versao.
@@ -1509,29 +1507,71 @@ public class GaleriaService implements GaleriaConsulta {
                 .count();
     }
 
+    private int contarTipoDisponivel(List<MidiaGaleria> midias, MidiaTipo tipo) {
+        return (int) midias.stream()
+                .filter(midia -> midia.getTipo() == tipo)
+                .filter(MidiaGaleria::estaDisponivel)
+                .count();
+    }
+
+    /**
+     * Videos sao entregues como original e nao dependem da selecao: continuam
+     * expostos no link publico mesmo quando o cliente nao os marcou.
+     */
+    private List<MidiaGaleria> comVideosDisponiveis(String galeriaId,
+                                                    List<MidiaGaleria> base) {
+        Set<String> ids = new HashSet<>();
+        for (MidiaGaleria midia : base) {
+            ids.add(midia.getId());
+        }
+        List<MidiaGaleria> midias = new ArrayList<>(base);
+        for (MidiaGaleria midia : midiaRepository
+                .findByGaleriaIdAndStatusNotOrderByOrdemAsc(galeriaId, MidiaStatus.REMOVIDA)) {
+            if (midia.getTipo() == MidiaTipo.VIDEO && midia.estaDisponivel()
+                    && ids.add(midia.getId())) {
+                midias.add(midia);
+            }
+        }
+        midias.sort(Comparator.comparingInt(MidiaGaleria::getOrdem));
+        return midias;
+    }
+
     @Transactional
     public GaleriaDtos.DownloadResponse registrarDownload(
             String token, String midiaId, String versao, String ip, String userAgent) {
         LinkGaleria link = linkAtivoPublico(token);
         Galeria galeria = obter(link.getGaleriaId());
-        if (extrasRepository.existsByGaleriaIdAndStatus(
-                galeria.getId(), PedidoExtrasStatus.PENDENTE)) {
-            throw new RegraDeNegocioException("EXTRAS_PENDENTES",
-                    "Confirme os extras antes de baixar as fotos.");
-        }
-        if (galeria.getStatus() != GaleriaStatus.EM_EDICAO
-                && galeria.getStatus() != GaleriaStatus.ENTREGUE) {
-            throw new RegraDeNegocioException("ENTREGA_INDISPONIVEL",
-                    "A entrega ainda nao foi liberada.");
-        }
         MidiaGaleria midia = midiaRepository.findByIdAndGaleriaId(midiaId, galeria.getId())
                 .orElseThrow(() -> new RecursoNaoEncontradoException("Midia", midiaId));
-        if (!midia.estaDisponivel() || !midiaSelecionada(galeria.getId(), midiaId)) {
+        if (!midia.estaDisponivel()) {
             throw new RecursoNaoEncontradoException("Midia", midiaId);
         }
-        if (!midia.estaLiberada()) {
-            throw new RegraDeNegocioException("MIDIA_NAO_LIBERADA",
-                    "Esta midia ainda nao foi liberada para download.");
+        if (midia.baixavelSemLiberacao()) {
+            // Video e entrega final: nao depende da selecao, da liberacao nem da
+            // quitacao de extras. O link ativo ja foi validado acima.
+            if (galeria.getStatus() == GaleriaStatus.CANCELADA
+                    || galeria.getStatus() == GaleriaStatus.EXPURGADA) {
+                throw new RegraDeNegocioException("ENTREGA_INDISPONIVEL",
+                        "A entrega desta galeria nao esta disponivel.");
+            }
+        } else {
+            if (extrasRepository.existsByGaleriaIdAndStatus(
+                    galeria.getId(), PedidoExtrasStatus.PENDENTE)) {
+                throw new RegraDeNegocioException("EXTRAS_PENDENTES",
+                        "Confirme os extras antes de baixar as fotos.");
+            }
+            if (galeria.getStatus() != GaleriaStatus.EM_EDICAO
+                    && galeria.getStatus() != GaleriaStatus.ENTREGUE) {
+                throw new RegraDeNegocioException("ENTREGA_INDISPONIVEL",
+                        "A entrega ainda nao foi liberada.");
+            }
+            if (!midiaSelecionada(galeria.getId(), midiaId)) {
+                throw new RecursoNaoEncontradoException("Midia", midiaId);
+            }
+            if (!midia.estaLiberada()) {
+                throw new RegraDeNegocioException("MIDIA_NAO_LIBERADA",
+                        "Esta midia ainda nao foi liberada para download.");
+            }
         }
 
         String solicitada = versao == null || versao.isBlank()
@@ -1922,7 +1962,7 @@ public class GaleriaService implements GaleriaConsulta {
         byte[] original = arquivoUpload.abrirConteudo(
                 midia.getArquivoOriginalId(), ArquivoFinalidade.FOTO_ORIGINAL, galeria.getId());
         ProcessadorMidia.Resultado resultado = processadorMidia.processar(
-                original, midia.getNomeOriginal(), estudioConsulta.nome());
+                original, midia.getNomeOriginal(), estudioConsulta.nome(), true);
         for (ProcessadorMidia.Derivado derivado : resultado.derivados()) {
             ArquivoUpload.ArquivoResumo arquivo = arquivoUpload.salvarDisponivel(
                     new ArquivoUpload.IniciarArquivo(
@@ -2126,7 +2166,8 @@ public class GaleriaService implements GaleriaConsulta {
             }
         }
 
-        // A previa publica usa sempre o derivado marcado; nunca cai para o limpo.
+        // A previa publica de foto final (editada ou PRONTA) usa o derivado limpo.
+        // Enquanto a foto esta em edicao, a previa continua marcada.
         String thumbLimpo = primeiroNaoNulo(thumbEditada, thumbOriginal);
         String webLimpo = primeiroNaoNulo(webEditada, webOriginal);
         String thumbMarcado = primeiroNaoNulo(thumbEditadaMarcada, thumbOriginalMarcada);
@@ -2135,9 +2176,17 @@ public class GaleriaService implements GaleriaConsulta {
         String webUrl;
         boolean previaMarcada;
         if (publico) {
-            thumbUrl = primeiroNaoNulo(thumbMarcado, webMarcado);
-            webUrl = primeiroNaoNulo(webMarcado, thumbMarcado);
-            previaMarcada = thumbUrl != null && webUrl != null;
+            boolean temEdicaoLimpa = thumbEditada != null && webEditada != null;
+            boolean previaFinal = midia.prontaNaOrigem() || temEdicaoLimpa;
+            if (previaFinal) {
+                thumbUrl = thumbLimpo;
+                webUrl = webLimpo;
+                previaMarcada = false;
+            } else {
+                thumbUrl = primeiroNaoNulo(thumbMarcado, webMarcado);
+                webUrl = primeiroNaoNulo(webMarcado, thumbMarcado);
+                previaMarcada = thumbUrl != null && webUrl != null;
+            }
         } else {
             thumbUrl = thumbLimpo;
             webUrl = webLimpo;
@@ -2151,7 +2200,7 @@ public class GaleriaService implements GaleriaConsulta {
                             ? ArquivoFinalidade.FOTO_ORIGINAL : ArquivoFinalidade.VIDEO_ORIGINAL,
                     galeriaId);
         }
-        // O link publico nunca recebe a versao final limpa; o download resolve isso.
+        // O link publico nunca recebe o arquivo final em tamanho cheio; o download resolve isso.
         String editadaUrl = null;
         if (!publico && midia.getArquivoEditadoId() != null) {
             editadaUrl = urlOuNull(midia.getArquivoEditadoId(),
@@ -2159,19 +2208,12 @@ public class GaleriaService implements GaleriaConsulta {
         }
         boolean editadaProcessando = midia.temVersaoEditada() && !temDerivadoEditado;
         return GaleriaDtos.MidiaResponse.de(midia, thumbUrl, webUrl, originalUrl, editadaUrl,
-                editadaProcessando, previaMarcada);
+                editadaProcessando, previaMarcada,
+                midia.estaLiberada() || midia.baixavelSemLiberacao());
     }
 
     private static String primeiroNaoNulo(String primeiro, String segundo) {
         return primeiro != null ? primeiro : segundo;
-    }
-
-    private void validarVideoIncluso(Galeria galeria, MidiaTipo tipo) {
-        if (tipo == MidiaTipo.VIDEO && galeria.getVideosInclusos() <= 0) {
-            throw new RegraDeNegocioException("VIDEOS_NAO_INCLUSOS",
-                    "Esta galeria nao tem video incluso no pacote. "
-                            + "Nao e possivel enviar video para entrega.");
-        }
     }
 
     private MidiaFinalidade finalidadeUpload(String valor, MidiaTipo tipo) {
@@ -2235,7 +2277,7 @@ public class GaleriaService implements GaleriaConsulta {
             byte[] conteudo = arquivoUpload.abrirConteudo(
                     arquivoId, ArquivoFinalidade.FOTO_EDITADA, galeria.getId());
             ProcessadorMidia.Resultado resultado = processadorMidia.processar(
-                    conteudo, midia.getNomeOriginal(), estudioConsulta.nome());
+                    conteudo, midia.getNomeOriginal(), estudioConsulta.nome(), false);
             for (ProcessadorMidia.Derivado derivado : resultado.derivados()) {
                 ArquivoUpload.ArquivoResumo arquivo = arquivoUpload.salvarDisponivel(
                         new ArquivoUpload.IniciarArquivo(

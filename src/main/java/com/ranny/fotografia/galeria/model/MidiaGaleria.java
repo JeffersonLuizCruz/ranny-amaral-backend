@@ -173,6 +173,14 @@ public class MidiaGaleria {
         return status == MidiaStatus.DISPONIVEL;
     }
 
+    /**
+     * Video ja e entregue como original e fica baixavel assim que o binario esta
+     * disponivel, sem depender de selecao, liberacao ou pagamento de extras.
+     */
+    public boolean baixavelSemLiberacao() {
+        return tipo == MidiaTipo.VIDEO && estaDisponivel();
+    }
+
     /** A foto ja foi publicada pronta e nao precisa passar pela edicao. */
     public boolean prontaNaOrigem() {
         return finalidade == MidiaFinalidade.PRONTA;

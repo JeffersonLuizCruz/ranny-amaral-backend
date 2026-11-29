@@ -12,7 +12,15 @@ import java.util.List;
  */
 public interface ProcessadorMidia {
 
-    Resultado processar(byte[] conteudo, String nomeOriginal, String marcaDagua);
+    /**
+     * Gera os derivados tecnicos da foto.
+     *
+     * <p>{@code gerarPreviasMarcadas} controla a previa com marca d'agua: o
+     * original em edicao gera as versoes marcadas; a versao final editada gera
+     * apenas as limpas.
+     */
+    Resultado processar(byte[] conteudo, String nomeOriginal, String marcaDagua,
+                        boolean gerarPreviasMarcadas);
 
     record Derivado(
             String tipo,
