@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -153,6 +154,14 @@ public class GaleriaController {
             @PathVariable String midiaId,
             @Valid @RequestBody GaleriaDtos.AlterarFinalidadeRequest request) {
         return galeriaService.alterarFinalidade(id, midiaId, request.finalidade());
+    }
+
+    @PutMapping("/{id}/cotas-entrega")
+    @Operation(summary = "Ajusta as cotas de fotos do pacote misto")
+    public GaleriaDtos.GaleriaResponse ajustarCotas(
+            @PathVariable String id,
+            @Valid @RequestBody GaleriaDtos.CotasEntregaRequest request) {
+        return galeriaService.ajustarCotas(id, request.fotosProntasInclusas());
     }
 
     @DeleteMapping("/{id}/midias/{midiaId}/editada")

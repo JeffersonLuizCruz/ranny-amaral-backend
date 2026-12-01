@@ -448,6 +448,7 @@ public class AgendaService implements AgendamentoConsulta {
                 : null;
         return CondicoesPacote.de(
                 pacote.quantidadeFotosInclusas(),
+                pacote.quantidadeFotosProntasInclusas(),
                 pacote.quantidadeVideosInclusos(),
                 pacote.valorFotoExtra(),
                 pacote.valor(),
@@ -499,6 +500,7 @@ public class AgendaService implements AgendamentoConsulta {
                 resumoPagamento.valorPendente(),
                 condicoes == null ? null : new ResumoAgendamento.CondicoesResumo(
                         condicoes.getQuantidadeFotosInclusas(),
+                        condicoes.getQuantidadeFotosProntasInclusas(),
                         condicoes.getQuantidadeVideosInclusos(),
                         condicoes.getValorFotoExtra(),
                         condicoes.getValorTabela(),

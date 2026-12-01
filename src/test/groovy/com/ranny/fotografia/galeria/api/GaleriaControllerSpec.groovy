@@ -1701,6 +1701,73 @@ class GaleriaControllerSpec extends Specification {
         return [galeriaId: galeria.id, midiaId: midiaId]
     }
 
+    def "pacote misto exige as duas cotas e cobra excedente por categoria"() {
+        given:
+        def cliente = Cenario.cliente(clienteRepository, "Cliente Misto")
+        def pacote = Cenario.pacoteMisto(pacoteRepository, "Misto", new BigDecimal("1000.00"),
+                20, 10, 0, new BigDecimal("50.00"))
+        def agendamento = Cenario.agendamento(agendamentoRepository, cliente, pacote,
+                Cenario.amanhaAsDez(), StatusAgendamento.REALIZADO)
+        agendamento.atualizarPagamentoEntrada(
+                new BigDecimal("300.00"), new BigDecimal("30.00"),
+                PagamentoEntrada.confirmada(new BigDecimal("300.00"), new BigDecimal("30.00"),
+                        Instant.now(), "Teste"))
+        agendamento.atualizarPagamentoFinal(
+                PagamentoSaldo.recebido(new BigDecimal("700.00"), FormaPagamentoSaldo.PIX,
+                        Instant.now(), "Teste"))
+        agendamentoRepository.saveAndFlush(agendamento)
+
+        def galeria = JsonCorpo.mapa(mockMvc.perform(post("/api/v1/galerias")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([agendamentoId: agendamento.id])))
+                .andExpect(status().isOk())
+                .andReturn())
+
+        def edicaoIds = (1..11).collect { index ->
+            enviarFoto(galeria.id, "edicao-${index}.jpg",
+                    imagemJpeg(100 + index, 80, new Color(20 * index % 255, 80, 120)),
+                    "edicao")
+        }
+        def prontaIds = (1..10).collect { index ->
+            enviarFoto(galeria.id, "pronta-${index}.jpg",
+                    imagemJpeg(130 + index, 90, new Color(120, 20 * index % 255, 80)),
+                    "pronta")
+        }
+        def link = JsonCorpo.mapa(mockMvc.perform(
+                post("/api/v1/galerias/${galeria.id}/selecao/publicar"))
+                .andExpect(status().isOk())
+                .andReturn())
+
+        when: "seleciona 9 para edicao e 10 prontas"
+        def invalida = mockMvc.perform(post("/api/v1/public/galerias/${link.token}/selecao")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([fotoIds: edicaoIds.take(9) + prontaIds, videoIds: []])))
+                .andReturn()
+
+        then:
+        invalida.response.status == 422
+        JsonCorpo.mapa(invalida).codigo == "FOTOS_SELECAO_INSUFICIENTES"
+
+        when: "seleciona 11 para edicao e 10 prontas"
+        def valida = mockMvc.perform(post("/api/v1/public/galerias/${link.token}/selecao")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        fotoIds: edicaoIds + prontaIds,
+                        videoIds: []
+                ])))
+                .andExpect(status().isOk())
+                .andReturn()
+
+        then:
+        def selecao = JsonCorpo.mapa(valida)
+        selecao.fotosEdicaoSelecionadas == 11
+        selecao.fotosProntasSelecionadas == 10
+        selecao.fotosExtras == 1
+        selecao.fotosExtrasEdicao == 1
+        selecao.fotosExtrasProntas == 0
+        selecao.valorExtras == 50.0d
+    }
+
     private Map prepararGaleriaComSelecao(String nomeCliente, boolean comExtra = false,
                                           boolean comVideo = false,
                                           boolean selecionarExtra = false,

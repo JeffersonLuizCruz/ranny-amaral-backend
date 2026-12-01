@@ -165,6 +165,7 @@ public record AgendamentoResponse(
 
     public record CondicoesPacoteResponse(
             int quantidadeFotosInclusas,
+            int quantidadeFotosProntasInclusas,
             int quantidadeVideosInclusos,
             BigDecimal valorFotoExtra,
             BigDecimal valorTabela,
@@ -178,6 +179,7 @@ public record AgendamentoResponse(
             }
             return new CondicoesPacoteResponse(
                     condicoes.getQuantidadeFotosInclusas(),
+                    condicoes.getQuantidadeFotosProntasInclusas(),
                     condicoes.getQuantidadeVideosInclusos(),
                     condicoes.getValorFotoExtra(),
                     condicoes.getValorTabela(),

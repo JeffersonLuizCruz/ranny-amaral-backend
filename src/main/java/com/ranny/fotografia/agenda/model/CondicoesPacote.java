@@ -25,6 +25,9 @@ public class CondicoesPacote {
     @Column(name = "cond_fotos_inclusas")
     private int quantidadeFotosInclusas;
 
+    @Column(name = "cond_fotos_prontas_inclusas")
+    private int quantidadeFotosProntasInclusas;
+
     @Column(name = "cond_videos_inclusos")
     private int quantidadeVideosInclusos;
 
@@ -45,11 +48,14 @@ public class CondicoesPacote {
         // Exigido pelo JPA.
     }
 
-    private CondicoesPacote(int quantidadeFotosInclusas, int quantidadeVideosInclusos,
-                            BigDecimal valorFotoExtra, BigDecimal valorTabela,
+    private CondicoesPacote(int quantidadeFotosInclusas, int quantidadeFotosProntasInclusas,
+                            int quantidadeVideosInclusos, BigDecimal valorFotoExtra,
+                            BigDecimal valorTabela,
                             List<FaixaFotoExtraSnapshot> faixasFotoExtra,
                             PromocaoAplicada promocaoAplicada) {
         this.quantidadeFotosInclusas = Math.max(0, quantidadeFotosInclusas);
+        this.quantidadeFotosProntasInclusas = Math.max(0,
+                Math.min(quantidadeFotosProntasInclusas, this.quantidadeFotosInclusas));
         this.quantidadeVideosInclusos = Math.max(0, quantidadeVideosInclusos);
         this.valorFotoExtra = valorFotoExtra == null ? BigDecimal.ZERO : valorFotoExtra;
         this.valorTabela = valorTabela == null ? BigDecimal.ZERO : valorTabela;
@@ -59,16 +65,27 @@ public class CondicoesPacote {
 
     public static CondicoesPacote de(int fotos, int videos, BigDecimal valorFotoExtra,
                                      BigDecimal valorTabela, PromocaoAplicada promocao) {
-        return new CondicoesPacote(fotos, videos, valorFotoExtra, valorTabela,
-                List.of(), promocao);
+        return de(fotos, 0, videos, valorFotoExtra, valorTabela, List.of(), promocao);
     }
 
     public static CondicoesPacote de(int fotos, int videos, BigDecimal valorFotoExtra,
                                      BigDecimal valorTabela,
                                      List<FaixaFotoExtraSnapshot> faixasFotoExtra,
                                      PromocaoAplicada promocao) {
-        return new CondicoesPacote(fotos, videos, valorFotoExtra, valorTabela,
-                faixasFotoExtra, promocao);
+        return de(fotos, 0, videos, valorFotoExtra, valorTabela, faixasFotoExtra, promocao);
+    }
+
+    public static CondicoesPacote de(int fotos, int fotosProntasInclusas, int videos,
+                                     BigDecimal valorFotoExtra, BigDecimal valorTabela,
+                                     List<FaixaFotoExtraSnapshot> faixasFotoExtra,
+                                     PromocaoAplicada promocao) {
+        return new CondicoesPacote(fotos, fotosProntasInclusas, videos,
+                valorFotoExtra, valorTabela, faixasFotoExtra, promocao);
+    }
+
+    /** Quantas fotos passam pela selecao do cliente e depois pela edicao. */
+    public int getQuantidadeFotosSelecionaveis() {
+        return quantidadeFotosInclusas - quantidadeFotosProntasInclusas;
     }
 
     /** Copia defensiva do snapshot das faixas. */

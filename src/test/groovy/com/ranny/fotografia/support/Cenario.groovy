@@ -60,6 +60,23 @@ final class Cenario {
                 true, fotos, videos, fotoExtra, faixas, promocao))
     }
 
+    static Pacote pacoteMisto(PacoteRepository repository,
+                              String nome,
+                              BigDecimal valor,
+                              int fotos,
+                              int fotosProntas,
+                              int videos,
+                              BigDecimal fotoExtra,
+                              PromocaoPacote promocao = null,
+                              List<FaixaFotoExtra> faixas = List.of()) {
+        return repository.save(Pacote.criar(
+                nome, 90, valor, "Pacote misto de teste", "#7C3AED",
+                ["${fotos} fotos tratadas".toString(),
+                 "${videos} vídeos inclusos".toString(),
+                 "${fotosProntas} fotos já editadas".toString()],
+                true, fotos, videos, fotoExtra, fotosProntas, faixas, promocao))
+    }
+
     static Agendamento agendamento(AgendamentoRepository repository,
                                    Cliente cliente,
                                    Pacote pacote,
@@ -70,7 +87,8 @@ final class Cenario {
                 ? ContatoReserva.de("Juliana Prado", "(11) 91234-5678")
                 : ContatoReserva.de(cliente.nome, cliente.whatsapp)
         CondicoesPacote condicoes = CondicoesPacote.de(
-                pacote.quantidadeFotosInclusas, pacote.quantidadeVideosInclusos,
+                pacote.quantidadeFotosInclusas, pacote.quantidadeFotosProntasInclusas,
+                pacote.quantidadeVideosInclusos,
                 pacote.valorFotoExtra, pacote.valor, pacote.faixasFotoExtraSnapshot(), null)
         BigDecimal valorAcordado = pacote.valor.add(taxaDeslocamento.valorCobrado())
         return repository.save(Agendamento.criar(
@@ -86,7 +104,8 @@ final class Cenario {
                                                        OffsetDateTime inicio = amanhaAsDez(),
                                                        StatusAgendamento status = StatusAgendamento.RESERVADO) {
         CondicoesPacote condicoes = CondicoesPacote.de(
-                pacote.quantidadeFotosInclusas, pacote.quantidadeVideosInclusos,
+                pacote.quantidadeFotosInclusas, pacote.quantidadeFotosProntasInclusas,
+                pacote.quantidadeVideosInclusos,
                 pacote.valorFotoExtra, pacote.valor, pacote.faixasFotoExtraSnapshot(), null)
         BigDecimal valorAcordado = pacote.valor
         return repository.save(Agendamento.criar(

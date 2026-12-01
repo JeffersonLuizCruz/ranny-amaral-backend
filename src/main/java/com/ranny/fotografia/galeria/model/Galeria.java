@@ -65,6 +65,17 @@ public class Galeria {
     @Column(name = "fotos_inclusas", nullable = false)
     private int fotosInclusas;
 
+    /** Subconjunto de {@link #fotosInclusas} entregue ja editado. */
+    @Column(name = "fotos_prontas_inclusas", nullable = false)
+    private int fotosProntasInclusas;
+
+    /**
+     * Indica que a divisao por categoria foi definida explicitamente. Galerias
+     * antigas mantem o comportamento legado de cota unica.
+     */
+    @Column(name = "cotas_entrega_definidas", nullable = false)
+    private boolean cotasEntregaDefinidas;
+
     @Column(name = "videos_inclusos", nullable = false)
     private int videosInclusos;
 
@@ -126,12 +137,21 @@ public class Galeria {
                                 String clienteId, String clienteNome, int fotosInclusas,
                                 int videosInclusos, BigDecimal valorFotoExtra) {
         return criar(estudioId, agendamentoId, contratoId, clienteId, clienteNome,
-                fotosInclusas, videosInclusos, valorFotoExtra, List.of());
+                fotosInclusas, 0, videosInclusos, valorFotoExtra, List.of());
     }
 
     public static Galeria criar(String estudioId, String agendamentoId, String contratoId,
                                 String clienteId, String clienteNome, int fotosInclusas,
                                 int videosInclusos, BigDecimal valorFotoExtra,
+                                List<FaixaFotoExtraSnapshot> faixasFotoExtra) {
+        return criar(estudioId, agendamentoId, contratoId, clienteId, clienteNome,
+                fotosInclusas, 0, videosInclusos, valorFotoExtra, faixasFotoExtra);
+    }
+
+    public static Galeria criar(String estudioId, String agendamentoId, String contratoId,
+                                String clienteId, String clienteNome, int fotosInclusas,
+                                int fotosProntasInclusas, int videosInclusos,
+                                BigDecimal valorFotoExtra,
                                 List<FaixaFotoExtraSnapshot> faixasFotoExtra) {
         Galeria galeria = new Galeria();
         galeria.id = UUID.randomUUID().toString();
@@ -142,6 +162,9 @@ public class Galeria {
         galeria.clienteNome = clienteNome;
         galeria.status = GaleriaStatus.AGUARDANDO_UPLOAD;
         galeria.fotosInclusas = Math.max(0, fotosInclusas);
+        galeria.fotosProntasInclusas = Math.max(0,
+                Math.min(fotosProntasInclusas, galeria.fotosInclusas));
+        galeria.cotasEntregaDefinidas = galeria.fotosProntasInclusas > 0;
         galeria.videosInclusos = Math.max(0, videosInclusos);
         galeria.valorFotoExtra = valorFotoExtra == null ? BigDecimal.ZERO : valorFotoExtra;
         galeria.faixasFotoExtra = faixasFotoExtra == null
@@ -149,6 +172,27 @@ public class Galeria {
         galeria.expurgoStatus = ExpurgoStatus.NENHUM;
         galeria.auditoria = Auditoria.iniciar();
         return galeria;
+    }
+
+    /** Quantas fotos passam pela selecao do cliente e depois pela edicao. */
+    public int getFotosSelecionaveis() {
+        return fotosInclusas - fotosProntasInclusas;
+    }
+
+    /** Ajusta a divisao do pacote misto. O total de fotos inclusas nao muda. */
+    public void definirCotasEntrega(int fotosProntasInclusas) {
+        if (fotosProntasInclusas < 0 || fotosProntasInclusas > fotosInclusas) {
+            throw new IllegalArgumentException(
+                    "Fotos prontas inclusas deve estar entre 0 e o total de fotos inclusas.");
+        }
+        this.fotosProntasInclusas = fotosProntasInclusas;
+        this.cotasEntregaDefinidas = true;
+        this.auditoria.marcarAtualizacao();
+    }
+
+    /** Mantido para chamadas antigas; define a cota e ativa a regra por categoria. */
+    public void definirFotosProntasInclusas(int fotosProntasInclusas) {
+        definirCotasEntrega(fotosProntasInclusas);
     }
 
     /** Copia defensiva das faixas congeladas na criacao da galeria. */

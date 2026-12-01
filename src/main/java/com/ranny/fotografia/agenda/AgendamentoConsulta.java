@@ -67,6 +67,7 @@ public interface AgendamentoConsulta {
 
         public record CondicoesResumo(
                 int quantidadeFotosInclusas,
+                int quantidadeFotosProntasInclusas,
                 int quantidadeVideosInclusos,
                 BigDecimal valorFotoExtra,
                 BigDecimal valorTabela,

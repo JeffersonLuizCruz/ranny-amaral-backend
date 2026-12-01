@@ -27,6 +27,7 @@ public record PacoteResumo(
         BigDecimal valor,
         List<String> itensInclusos,
         int quantidadeFotosInclusas,
+        int quantidadeFotosProntasInclusas,
         int quantidadeVideosInclusos,
         BigDecimal valorFotoExtra,
         List<FaixaFotoExtraSnapshot> faixasFotoExtra,

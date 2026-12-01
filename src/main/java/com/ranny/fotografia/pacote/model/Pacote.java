@@ -76,6 +76,13 @@ public class Pacote {
     @Column(name = "quantidade_fotos_inclusas", nullable = false)
     private int quantidadeFotosInclusas;
 
+    /**
+     * Quantas das fotos inclusas ja sao entregues editadas. O restante passa
+     * pela selecao do cliente e pela edicao do estudio.
+     */
+    @Column(name = "quantidade_fotos_prontas_inclusas", nullable = false)
+    private int quantidadeFotosProntasInclusas;
+
     @Column(name = "quantidade_videos_inclusos", nullable = false)
     private int quantidadeVideosInclusos;
 
@@ -104,7 +111,7 @@ public class Pacote {
                                BigDecimal valorFotoExtra, PromocaoPacote promocao) {
         return criar(nome, duracaoMinutos, valor, descricao, corHex, itensInclusos, ativo,
                 quantidadeFotosInclusas, quantidadeVideosInclusos, valorFotoExtra,
-                List.of(), promocao);
+                0, List.of(), promocao);
     }
 
     public static Pacote criar(String nome, int duracaoMinutos, BigDecimal valor, String descricao,
@@ -112,12 +119,22 @@ public class Pacote {
                                int quantidadeFotosInclusas, int quantidadeVideosInclusos,
                                BigDecimal valorFotoExtra, List<FaixaFotoExtra> faixasFotoExtra,
                                PromocaoPacote promocao) {
+        return criar(nome, duracaoMinutos, valor, descricao, corHex, itensInclusos, ativo,
+                quantidadeFotosInclusas, quantidadeVideosInclusos, valorFotoExtra,
+                0, faixasFotoExtra, promocao);
+    }
+
+    public static Pacote criar(String nome, int duracaoMinutos, BigDecimal valor, String descricao,
+                               String corHex, List<String> itensInclusos, boolean ativo,
+                               int quantidadeFotosInclusas, int quantidadeVideosInclusos,
+                               BigDecimal valorFotoExtra, int quantidadeFotosProntasInclusas,
+                               List<FaixaFotoExtra> faixasFotoExtra, PromocaoPacote promocao) {
         Pacote pacote = new Pacote();
         pacote.id = UUID.randomUUID().toString();
         pacote.auditoria = Auditoria.iniciar();
         pacote.aplicar(nome, duracaoMinutos, valor, descricao, corHex, itensInclusos, ativo,
                 quantidadeFotosInclusas, quantidadeVideosInclusos, valorFotoExtra,
-                faixasFotoExtra, promocao);
+                quantidadeFotosProntasInclusas, faixasFotoExtra, promocao);
         return pacote;
     }
 
@@ -129,7 +146,7 @@ public class Pacote {
                                    PromocaoPacote promocao) {
         return restaurar(id, nome, duracaoMinutos, valor, descricao, corHex, itensInclusos,
                 ativo, quantidadeFotosInclusas, quantidadeVideosInclusos, valorFotoExtra,
-                List.of(), promocao);
+                0, List.of(), promocao);
     }
 
     /** Usado pelo seed de desenvolvimento para preservar IDs de demonstracao. */
@@ -138,12 +155,24 @@ public class Pacote {
                                    boolean ativo, int quantidadeFotosInclusas,
                                    int quantidadeVideosInclusos, BigDecimal valorFotoExtra,
                                    List<FaixaFotoExtra> faixasFotoExtra, PromocaoPacote promocao) {
+        return restaurar(id, nome, duracaoMinutos, valor, descricao, corHex, itensInclusos,
+                ativo, quantidadeFotosInclusas, quantidadeVideosInclusos, valorFotoExtra,
+                0, faixasFotoExtra, promocao);
+    }
+
+    /** Usado pelo seed de desenvolvimento para preservar IDs de demonstracao. */
+    public static Pacote restaurar(String id, String nome, int duracaoMinutos, BigDecimal valor,
+                                   String descricao, String corHex, List<String> itensInclusos,
+                                   boolean ativo, int quantidadeFotosInclusas,
+                                   int quantidadeVideosInclusos, BigDecimal valorFotoExtra,
+                                   int quantidadeFotosProntasInclusas,
+                                   List<FaixaFotoExtra> faixasFotoExtra, PromocaoPacote promocao) {
         Pacote pacote = new Pacote();
         pacote.id = id;
         pacote.auditoria = Auditoria.iniciar();
         pacote.aplicar(nome, duracaoMinutos, valor, descricao, corHex, itensInclusos, ativo,
                 quantidadeFotosInclusas, quantidadeVideosInclusos, valorFotoExtra,
-                faixasFotoExtra, promocao);
+                quantidadeFotosProntasInclusas, faixasFotoExtra, promocao);
         return pacote;
     }
 
@@ -153,7 +182,7 @@ public class Pacote {
                           BigDecimal valorFotoExtra, PromocaoPacote promocao) {
         atualizar(nome, duracaoMinutos, valor, descricao, corHex, itensInclusos, ativo,
                 quantidadeFotosInclusas, quantidadeVideosInclusos, valorFotoExtra,
-                List.of(), promocao);
+                0, List.of(), promocao);
     }
 
     public void atualizar(String nome, int duracaoMinutos, BigDecimal valor, String descricao,
@@ -161,9 +190,19 @@ public class Pacote {
                           int quantidadeFotosInclusas, int quantidadeVideosInclusos,
                           BigDecimal valorFotoExtra, List<FaixaFotoExtra> faixasFotoExtra,
                           PromocaoPacote promocao) {
+        atualizar(nome, duracaoMinutos, valor, descricao, corHex, itensInclusos, ativo,
+                quantidadeFotosInclusas, quantidadeVideosInclusos, valorFotoExtra,
+                0, faixasFotoExtra, promocao);
+    }
+
+    public void atualizar(String nome, int duracaoMinutos, BigDecimal valor, String descricao,
+                          String corHex, List<String> itensInclusos, boolean ativo,
+                          int quantidadeFotosInclusas, int quantidadeVideosInclusos,
+                          BigDecimal valorFotoExtra, int quantidadeFotosProntasInclusas,
+                          List<FaixaFotoExtra> faixasFotoExtra, PromocaoPacote promocao) {
         aplicar(nome, duracaoMinutos, valor, descricao, corHex, itensInclusos, ativo,
                 quantidadeFotosInclusas, quantidadeVideosInclusos, valorFotoExtra,
-                faixasFotoExtra, promocao);
+                quantidadeFotosProntasInclusas, faixasFotoExtra, promocao);
         auditoria.marcarAtualizacao();
     }
 
@@ -182,6 +221,11 @@ public class Pacote {
         return List.copyOf(faixasFotoExtra);
     }
 
+    /** Quantas fotos passam pela selecao do cliente e depois pela edicao. */
+    public int getQuantidadeFotosSelecionaveis() {
+        return quantidadeFotosInclusas - quantidadeFotosProntasInclusas;
+    }
+
     public List<FaixaFotoExtraSnapshot> faixasFotoExtraSnapshot() {
         return faixasFotoExtra.stream()
                 .map(FaixaFotoExtra::paraSnapshot)
@@ -191,8 +235,14 @@ public class Pacote {
     private void aplicar(String nome, int duracaoMinutos, BigDecimal valor, String descricao,
                          String corHex, List<String> itensInclusos, boolean ativo,
                          int quantidadeFotosInclusas, int quantidadeVideosInclusos,
-                         BigDecimal valorFotoExtra, List<FaixaFotoExtra> faixasFotoExtra,
-                         PromocaoPacote promocao) {
+                         BigDecimal valorFotoExtra, int quantidadeFotosProntasInclusas,
+                         List<FaixaFotoExtra> faixasFotoExtra, PromocaoPacote promocao) {
+        int fotos = Math.max(0, quantidadeFotosInclusas);
+        int prontas = Math.max(0, quantidadeFotosProntasInclusas);
+        if (prontas > fotos) {
+            throw new IllegalArgumentException(
+                    "Fotos prontas inclusas nao pode exceder o total de fotos inclusas.");
+        }
         this.nome = nome;
         this.duracaoMinutos = duracaoMinutos;
         this.valor = valor;
@@ -200,7 +250,8 @@ public class Pacote {
         this.corHex = corHex;
         this.itensInclusos = itensInclusos == null ? new ArrayList<>() : new ArrayList<>(itensInclusos);
         this.ativo = ativo;
-        this.quantidadeFotosInclusas = Math.max(0, quantidadeFotosInclusas);
+        this.quantidadeFotosInclusas = fotos;
+        this.quantidadeFotosProntasInclusas = prontas;
         this.quantidadeVideosInclusos = Math.max(0, quantidadeVideosInclusos);
         this.valorFotoExtra = valorFotoExtra == null ? BigDecimal.ZERO : valorFotoExtra;
         this.faixasFotoExtra = faixasFotoExtra == null

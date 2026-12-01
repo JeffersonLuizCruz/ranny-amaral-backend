@@ -1,6 +1,7 @@
 package com.ranny.fotografia.galeria.repository;
 
 import com.ranny.fotografia.galeria.model.MidiaGaleria;
+import com.ranny.fotografia.galeria.model.MidiaFinalidade;
 import com.ranny.fotografia.galeria.model.MidiaStatus;
 import com.ranny.fotografia.galeria.model.MidiaTipo;
 import org.springframework.data.domain.Page;
@@ -30,6 +31,9 @@ public interface MidiaGaleriaRepository extends JpaRepository<MidiaGaleria, Stri
     List<MidiaGaleria> findByGaleriaIdAndIdIn(String galeriaId, Collection<String> ids);
 
     long countByGaleriaIdAndTipoAndStatus(String galeriaId, MidiaTipo tipo, MidiaStatus status);
+
+    long countByGaleriaIdAndTipoAndStatusAndFinalidade(
+            String galeriaId, MidiaTipo tipo, MidiaStatus status, MidiaFinalidade finalidade);
 
     long countByGaleriaIdAndTipoAndStatusNot(String galeriaId, MidiaTipo tipo, MidiaStatus status);
 

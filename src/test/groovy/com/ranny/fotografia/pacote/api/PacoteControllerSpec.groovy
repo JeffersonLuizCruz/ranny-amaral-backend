@@ -64,6 +64,63 @@ class PacoteControllerSpec extends Specification {
         JsonCorpo.mapa(resultado).id
     }
 
+    def "cria pacote com fotos ja editadas inclusas"() {
+        given:
+        def corpo = [
+                nome                          : "Pacote misto",
+                duracaoMinutos                : 60,
+                valor                         : 800.00,
+                descricao                     : "Dez para seleção e dez já editadas.",
+                corHex                        : "#0F766E",
+                itensInclusos                 : ["20 fotos tratadas", "10 fotos já editadas"],
+                quantidadeFotosInclusas       : 20,
+                quantidadeFotosProntasInclusas: 10,
+                quantidadeVideosInclusos      : 0,
+                valorFotoExtra                : 30.00,
+                ativo                         : true
+        ]
+
+        when:
+        def resultado = mockMvc.perform(post("/api/v1/pacotes")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json(corpo)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath('$.quantidadeFotosInclusas').value(20))
+                .andExpect(jsonPath('$.quantidadeFotosProntasInclusas').value(10))
+                .andExpect(jsonPath('$.quantidadeFotosSelecionaveis').value(10))
+                .andReturn()
+
+        then:
+        JsonCorpo.mapa(resultado).id
+    }
+
+    def "rejeita fotos ja editadas inclusas acima do total"() {
+        given:
+        def corpo = [
+                nome                          : "Pacote invalido",
+                duracaoMinutos                : 60,
+                valor                         : 800.00,
+                descricao                     : "Cota inválida.",
+                corHex                        : "#0F766E",
+                itensInclusos                 : ["20 fotos tratadas"],
+                quantidadeFotosInclusas       : 20,
+                quantidadeFotosProntasInclusas: 21,
+                quantidadeVideosInclusos      : 0,
+                valorFotoExtra                : 30.00,
+                ativo                         : true
+        ]
+
+        when:
+        def resultado = mockMvc.perform(post("/api/v1/pacotes")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json(corpo)))
+                .andReturn()
+
+        then:
+        resultado.response.status == 400
+        JsonCorpo.mapa(resultado).codigo == "FOTOS_PRONTAS_INVALIDAS"
+    }
+
     def "cria pacote com promocao e valores explicitos"() {
         given:
         def corpo = [

@@ -138,6 +138,7 @@ com.ranny.fotografia
 - `src/main/resources/db/migration/V15__extras_adicionais.sql` adiciona `selecao_entregue_id` na galeria (trava de mídias já entregues) e o índice de busca do pedido de extras pendente.
 - `src/main/resources/db/migration/V16__link_unico_galeria.sql` transforma o link de seleção em link único (`GALERIA`) e mantém `ENTREGA` apenas para compatibilidade.
 - `src/main/resources/db/migration/V17__liberacao_progressiva_midia.sql` adiciona `liberada_em`, `entregue_em` e `liberacao_automatica` por mídia, com índices para a liberação progressiva.
+- `src/main/resources/db/migration/V24__cotas_pacote_misto.sql` adiciona as cotas de fotos já editadas no pacote, o snapshot no agendamento e na galeria, e os contadores por categoria na seleção.
 - O Flyway é a fonte de verdade do schema; o Hibernate apenas valida (`ddl-auto=validate`).
 - **Nunca edite uma migração já aplicada.** Mudanças entram em `V15__...`, `V16__...`, etc.
 - `spring.flyway.baseline-on-migrate=true` protege bancos não vazios sem histórico; em banco novo, a V1 é aplicada normalmente.
@@ -313,6 +314,11 @@ bucket. O download do staff agora é protegido pelo JWT.
   interface usa o fallback visual.
 - **Liberação progressiva:** cada mídia tem `liberada_em` (baixável) e `entregue_em` (trava em reaberturas). O cliente vê apenas “Disponível” e “Em liberação”; o backend resolve a melhor versão (editada ou vídeo; RAW apenas em galerias legadas).
 - **Auto-liberação controlada:** o upload da versão editada recebe `liberarAutomaticamente`. Quando ligado, a mídia pronta é liberada após a seleção e a quitação dos extras; quando desligado, o staff libera manualmente em lote.
+- **Pacote misto:** o pacote pode dividir as fotos inclusas entre selecionáveis e já editadas
+  (`quantidadeFotosProntasInclusas`). A galeria copia a divisão e o staff pode ajustá-la em
+  `PUT /api/v1/galerias/{id}/cotas-entrega` antes de o cliente enviar a seleção. Com a divisão ativa,
+  o cliente precisa escolher exatamente a cota de cada categoria; o excedente em qualquer categoria
+  vira extra. Galerias antigas, sem divisão explícita, continuam usando a cota única.
 - Seleção pública por token de 30 dias; após o envio, o mesmo link é estendido para 90 dias.
 - O payload público do link único **não** expõe a URL do original; downloads individuais e ZIP passam pelo
   endpoint que valida a liberação e registra o evento. Apenas links `ENTREGA` antigos ainda expõem RAW.
@@ -349,9 +355,9 @@ bucket. O download do staff agora é protegido pelo JWT.
   sendo gravado na finalização para compatibilidade com entregas antigas.
 - Regras:
   - ensaio realizado e pagamentos quitados para publicar a seleção;
-  - fotos selecionadas ≥ fotos inclusas;
+  - em galeria com divisão por categoria, selecionadas para edição ≥ cota selecionável e selecionadas já editadas ≥ cota pronta; sem divisão, fotos selecionadas ≥ fotos inclusas;
   - vídeos até a quantidade inclusa (opcional, sem abatimento no pacote);
-  - fotos extras geram pedido de extras;
+  - fotos extras geram pedido de extras, inclusive extras de fotos já editadas;
   - reenvio com menos extras do que o já pago é bloqueado;
   - confirmação Pix dos extras exige comprovante;
   - qualquer pedido de extras pendente bloqueia o início da edição e a publicação da entrega;

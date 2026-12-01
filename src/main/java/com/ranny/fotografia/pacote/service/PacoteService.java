@@ -75,6 +75,8 @@ public class PacoteService implements PacoteConsulta {
     @Transactional
     public PacoteResponse criar(PacoteRequest request) {
         List<String> itens = normalizarItens(request.itensInclusos());
+        int fotos = resolverQuantidade(request.quantidadeFotosInclusas(), itens, PADRAO_FOTOS);
+        int fotosProntas = resolverFotosProntas(request.quantidadeFotosProntasInclusas(), fotos);
         Pacote pacote = Pacote.criar(
                 request.nome().trim(),
                 request.duracaoMinutos(),
@@ -83,9 +85,10 @@ public class PacoteService implements PacoteConsulta {
                 request.corHex().trim(),
                 itens,
                 request.ativo() == null || request.ativo(),
-                resolverQuantidade(request.quantidadeFotosInclusas(), itens, PADRAO_FOTOS),
+                fotos,
                 resolverQuantidade(request.quantidadeVideosInclusos(), itens, PADRAO_VIDEOS),
                 resolverValorFotoExtra(request.valorFotoExtra()),
+                fotosProntas,
                 montarFaixas(request.faixasFotoExtra()),
                 montarPromocao(request.promocao()));
         return PacoteResponse.de(pacoteRepository.save(pacote));
@@ -95,6 +98,8 @@ public class PacoteService implements PacoteConsulta {
     public PacoteResponse atualizar(String id, PacoteRequest request) {
         Pacote pacote = obter(id);
         List<String> itens = normalizarItens(request.itensInclusos());
+        int fotos = resolverQuantidade(request.quantidadeFotosInclusas(), itens, PADRAO_FOTOS);
+        int fotosProntas = resolverFotosProntas(request.quantidadeFotosProntasInclusas(), fotos);
         pacote.atualizar(
                 request.nome().trim(),
                 request.duracaoMinutos(),
@@ -103,9 +108,10 @@ public class PacoteService implements PacoteConsulta {
                 request.corHex().trim(),
                 itens,
                 request.ativo() != null && request.ativo(),
-                resolverQuantidade(request.quantidadeFotosInclusas(), itens, PADRAO_FOTOS),
+                fotos,
                 resolverQuantidade(request.quantidadeVideosInclusos(), itens, PADRAO_VIDEOS),
                 resolverValorFotoExtra(request.valorFotoExtra()),
+                fotosProntas,
                 montarFaixas(request.faixasFotoExtra()),
                 montarPromocao(request.promocao()));
         return PacoteResponse.de(pacote);
@@ -158,6 +164,15 @@ public class PacoteService implements PacoteConsulta {
             }
         }
         return 0;
+    }
+
+    private static int resolverFotosProntas(Integer informada, int fotosInclusas) {
+        int prontas = informada == null ? 0 : Math.max(0, informada);
+        if (prontas > fotosInclusas) {
+            throw new RequisicaoInvalidaException("FOTOS_PRONTAS_INVALIDAS",
+                    "As fotos ja editadas inclusas nao podem exceder o total de fotos inclusas.");
+        }
+        return prontas;
     }
 
     private static BigDecimal resolverValorFotoExtra(BigDecimal valor) {
@@ -229,6 +244,7 @@ public class PacoteService implements PacoteConsulta {
                 pacote.getValor(),
                 pacote.getItensInclusos(),
                 pacote.getQuantidadeFotosInclusas(),
+                pacote.getQuantidadeFotosProntasInclusas(),
                 pacote.getQuantidadeVideosInclusos(),
                 pacote.getValorFotoExtra(),
                 pacote.faixasFotoExtraSnapshot(),

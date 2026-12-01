@@ -48,6 +48,9 @@ public record PacoteRequest(
         Integer quantidadeFotosInclusas,
 
         @PositiveOrZero(message = "deve ser maior ou igual a zero")
+        Integer quantidadeFotosProntasInclusas,
+
+        @PositiveOrZero(message = "deve ser maior ou igual a zero")
         Integer quantidadeVideosInclusos,
 
         @PositiveOrZero(message = "deve ser maior ou igual a zero")

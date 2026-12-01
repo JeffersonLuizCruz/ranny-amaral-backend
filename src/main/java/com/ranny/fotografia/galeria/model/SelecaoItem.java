@@ -30,12 +30,25 @@ public class SelecaoItem {
     @Column(nullable = false, length = 10)
     private String tipo;
 
+    @Column(length = 20)
+    private String finalidade;
+
+    @Column(nullable = false)
+    private boolean extra;
+
     public static SelecaoItem criar(String selecaoId, String midiaId, MidiaTipo tipo) {
+        return criar(selecaoId, midiaId, tipo, null, false);
+    }
+
+    public static SelecaoItem criar(String selecaoId, String midiaId, MidiaTipo tipo,
+                                    MidiaFinalidade finalidade, boolean extra) {
         SelecaoItem item = new SelecaoItem();
         item.id = UUID.randomUUID().toString();
         item.selecaoId = selecaoId;
         item.midiaId = midiaId;
         item.tipo = tipo.name();
+        item.finalidade = finalidade == null ? null : finalidade.name();
+        item.extra = extra;
         return item;
     }
 }

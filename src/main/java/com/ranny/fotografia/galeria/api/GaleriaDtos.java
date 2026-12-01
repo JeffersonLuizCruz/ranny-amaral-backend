@@ -33,6 +33,9 @@ public final class GaleriaDtos {
             String clienteNome,
             String status,
             int fotosInclusas,
+            int fotosProntasInclusas,
+            int fotosSelecionaveis,
+            boolean cotasEntregaDefinidas,
             int videosInclusos,
             BigDecimal valorFotoExtra,
             List<FaixaFotoExtraResponse> faixasFotoExtra,
@@ -41,6 +44,8 @@ public final class GaleriaDtos {
             long fotosDisponiveis,
             long videosDisponiveis,
             long fotosSelecionadas,
+            long fotosEdicaoSelecionadas,
+            long fotosProntasSelecionadas,
             long fotosProntas,
             long fotosLiberadas,
             boolean rawLiberado,
@@ -60,7 +65,8 @@ public final class GaleriaDtos {
     ) {
         public static GaleriaResponse de(Galeria galeria, long totalFotos, long totalVideos,
                                          long fotosDisponiveis, long videosDisponiveis,
-                                         long fotosSelecionadas, long fotosProntas,
+                                         long fotosSelecionadas, long fotosEdicaoSelecionadas,
+                                         long fotosProntasSelecionadas, long fotosProntas,
                                          long fotosLiberadas,
                                          String capaUrl, Instant zipBaixadoEm,
                                          String pacoteNome, String pacoteCorHex) {
@@ -72,6 +78,9 @@ public final class GaleriaDtos {
                     galeria.getClienteNome(),
                     galeria.getStatus().valor(),
                     galeria.getFotosInclusas(),
+                    galeria.getFotosProntasInclusas(),
+                    galeria.getFotosSelecionaveis(),
+                    galeria.isCotasEntregaDefinidas(),
                     galeria.getVideosInclusos(),
                     galeria.getValorFotoExtra(),
                     galeria.getFaixasFotoExtra().stream()
@@ -82,6 +91,8 @@ public final class GaleriaDtos {
                     fotosDisponiveis,
                     videosDisponiveis,
                     fotosSelecionadas,
+                    fotosEdicaoSelecionadas,
+                    fotosProntasSelecionadas,
                     fotosProntas,
                     fotosLiberadas,
                     galeria.isRawLiberado(),
@@ -195,8 +206,12 @@ public final class GaleriaDtos {
             String protocolo,
             String status,
             int fotosSelecionadas,
+            int fotosEdicaoSelecionadas,
+            int fotosProntasSelecionadas,
             int videosSelecionados,
             int fotosExtras,
+            int fotosExtrasEdicao,
+            int fotosExtrasProntas,
             BigDecimal valorExtras,
             Instant enviadaEm,
             List<String> fotoIds,
@@ -209,8 +224,12 @@ public final class GaleriaDtos {
                     selecao.getProtocolo(),
                     selecao.getStatus().name().toLowerCase(Locale.ROOT),
                     selecao.getFotosSelecionadas(),
+                    selecao.getFotosEdicaoSelecionadas(),
+                    selecao.getFotosProntasSelecionadas(),
                     selecao.getVideosSelecionados(),
                     selecao.getFotosExtras(),
+                    selecao.getFotosExtrasEdicao(),
+                    selecao.getFotosExtrasProntas(),
                     selecao.getValorExtras(),
                     selecao.getEnviadaEm(),
                     fotoIds,
@@ -328,6 +347,10 @@ public final class GaleriaDtos {
             boolean entregaDisponivel,
             String fase,
             int fotosSelecionadas,
+            int fotosEdicaoSelecionadas,
+            int fotosProntasSelecionadas,
+            int fotosExtrasEdicao,
+            int fotosExtrasProntas,
             int fotosLiberadas,
             int videosSelecionados,
             int videosLiberados,
@@ -465,6 +488,13 @@ public final class GaleriaDtos {
 
     /** Corrige a finalidade de uma foto antes da publicacao da selecao. */
     public record AlterarFinalidadeRequest(@NotBlank String finalidade) {
+    }
+
+    /** Ajusta quantas fotos inclusas ja sao entregues editadas. */
+    public record CotasEntregaRequest(
+            @NotNull(message = "nao pode ser nulo")
+            Integer fotosProntasInclusas
+    ) {
     }
 
     /** URL temporaria do ZIP interno com as fotos selecionadas para edicao. */

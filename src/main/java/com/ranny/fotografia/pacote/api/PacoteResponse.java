@@ -19,6 +19,8 @@ public record PacoteResponse(
         List<String> itensInclusos,
         boolean ativo,
         int quantidadeFotosInclusas,
+        int quantidadeFotosProntasInclusas,
+        int quantidadeFotosSelecionaveis,
         int quantidadeVideosInclusos,
         BigDecimal valorFotoExtra,
         List<FaixaFotoExtraResponse> faixasFotoExtra,
@@ -38,6 +40,8 @@ public record PacoteResponse(
                 pacote.getItensInclusos(),
                 pacote.isAtivo(),
                 pacote.getQuantidadeFotosInclusas(),
+                pacote.getQuantidadeFotosProntasInclusas(),
+                pacote.getQuantidadeFotosSelecionaveis(),
                 pacote.getQuantidadeVideosInclusos(),
                 pacote.getValorFotoExtra(),
                 pacote.getFaixasFotoExtra().stream()

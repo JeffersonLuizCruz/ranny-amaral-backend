@@ -180,6 +180,8 @@ public class GaleriaService implements GaleriaConsulta {
                 .orElseGet(() -> {
                     var condicoes = agendamento.condicoes();
                     int fotos = condicoes == null ? 0 : condicoes.quantidadeFotosInclusas();
+                    int fotosProntas = condicoes == null ? 0
+                            : condicoes.quantidadeFotosProntasInclusas();
                     int videos = condicoes == null ? 0 : condicoes.quantidadeVideosInclusos();
                     BigDecimal valorExtra = condicoes == null ? BigDecimal.ZERO : condicoes.valorFotoExtra();
                     List<FaixaFotoExtraSnapshot> faixasExtras =
@@ -191,8 +193,8 @@ public class GaleriaService implements GaleriaConsulta {
 
                     Galeria galeria = Galeria.criar(
                             ESTUDIO_PADRAO, agendamento.id(), agendamento.contratoId(),
-                            agendamento.clienteId(), clienteNome, fotos, videos, valorExtra,
-                            faixasExtras);
+                            agendamento.clienteId(), clienteNome, fotos, fotosProntas, videos,
+                            valorExtra, faixasExtras);
                     galeriaRepository.save(galeria);
                     evento(galeria, EventoGaleriaTipo.CRIADA, "Galeria criada para o ensaio.");
                     return response(galeria);
@@ -504,19 +506,55 @@ public class GaleriaService implements GaleriaConsulta {
                 .ifPresent(selecao -> {
                     selecaoItemRepository.deleteBySelecaoIdAndMidiaIdIn(
                             selecao.getId(), midiaIds);
+                    List<SelecaoItem> restantes =
+                            selecaoItemRepository.findBySelecaoId(selecao.getId());
+                    Map<String, MidiaFinalidade> finalidades = new LinkedHashMap<>();
+                    if (!restantes.isEmpty()) {
+                        midiaRepository.findByGaleriaIdAndIdIn(galeria.getId(),
+                                        restantes.stream().map(SelecaoItem::getMidiaId).toList())
+                                .forEach(midia -> finalidades.put(midia.getId(), midia.getFinalidade()));
+                    }
                     int fotos = 0;
                     int videos = 0;
-                    for (SelecaoItem item : selecaoItemRepository.findBySelecaoId(
-                            selecao.getId())) {
+                    int edicao = 0;
+                    int prontas = 0;
+                    for (SelecaoItem item : restantes) {
                         if (MidiaTipo.FOTO.name().equals(item.getTipo())) {
                             fotos += 1;
+                            MidiaFinalidade finalidade = finalidades.get(item.getMidiaId());
+                            if (finalidade == MidiaFinalidade.PRONTA) {
+                                prontas += 1;
+                            } else {
+                                edicao += 1;
+                            }
                         } else if (MidiaTipo.VIDEO.name().equals(item.getTipo())) {
                             videos += 1;
                         }
                     }
-                    selecao.ajustarContagens(fotos, videos);
+                    int extrasEdicao = galeria.isCotasEntregaDefinidas()
+                            ? Math.max(0, edicao - galeria.getFotosSelecionaveis())
+                            : Math.max(0, fotos - galeria.getFotosInclusas());
+                    int extrasProntas = galeria.isCotasEntregaDefinidas()
+                            ? Math.max(0, prontas - galeria.getFotosProntasInclusas())
+                            : 0;
+                    selecao.ajustarContagens(fotos, edicao, prontas, videos,
+                            extrasEdicao + extrasProntas, extrasEdicao, extrasProntas);
                     selecaoRepository.save(selecao);
                 });
+    }
+
+    /**
+     * Marca como extra as fotos que ultrapassam a cota inclusa da categoria.
+     * A marcacao e apenas para relatorio: todas as selecionadas sao entregues.
+     */
+    private void marcarExtras(Set<String> extrasIds, List<MidiaGaleria> midias,
+                              MidiaFinalidade finalidade, int cota) {
+        midias.stream()
+                .filter(midia -> midia.getTipo() == MidiaTipo.FOTO)
+                .filter(midia -> midia.getFinalidade() == finalidade)
+                .sorted(Comparator.comparingInt(MidiaGaleria::getOrdem))
+                .skip(Math.max(0, cota))
+                .forEach(midia -> extrasIds.add(midia.getId()));
     }
 
     private void validarRemocaoDeMidia(Galeria galeria) {
@@ -843,9 +881,29 @@ public class GaleriaService implements GaleriaConsulta {
             throw new RegraDeNegocioException("MIDIA_INVALIDA",
                     "Uma ou mais midias selecionadas nao estao disponiveis nesta galeria.");
         }
-        if (fotos.size() < galeria.getFotosInclusas()) {
+        int fotosEdicao = (int) selecionadas.stream()
+                .filter(midia -> midia.getTipo() == MidiaTipo.FOTO)
+                .filter(midia -> midia.getFinalidade() == MidiaFinalidade.EDICAO)
+                .count();
+        int fotosProntas = (int) selecionadas.stream()
+                .filter(midia -> midia.getTipo() == MidiaTipo.FOTO)
+                .filter(midia -> midia.getFinalidade() == MidiaFinalidade.PRONTA)
+                .count();
+        if (galeria.isCotasEntregaDefinidas()) {
+            if (fotosEdicao < galeria.getFotosSelecionaveis()) {
+                throw new RegraDeNegocioException("FOTOS_SELECAO_INSUFICIENTES",
+                        "Selecione as %d fotos para edicao inclusas no pacote."
+                                .formatted(galeria.getFotosSelecionaveis()));
+            }
+            if (fotosProntas < galeria.getFotosProntasInclusas()) {
+                throw new RegraDeNegocioException("FOTOS_PRONTAS_INSUFICIENTES",
+                        "Selecione as %d fotos ja editadas inclusas no pacote."
+                                .formatted(galeria.getFotosProntasInclusas()));
+            }
+        } else if (fotos.size() < galeria.getFotosInclusas()) {
             throw new RegraDeNegocioException("FOTOS_INSUFICIENTES",
-                    "Selecione todas as %d fotos inclusas no pacote.".formatted(galeria.getFotosInclusas()));
+                    "Selecione todas as %d fotos inclusas no pacote."
+                            .formatted(galeria.getFotosInclusas()));
         }
         if (videos.size() > galeria.getVideosInclusos()) {
             throw new RegraDeNegocioException("VIDEOS_INVALIDOS",
@@ -857,7 +915,16 @@ public class GaleriaService implements GaleriaConsulta {
         List<PedidoExtras> pedidos = extrasRepository
                 .findByGaleriaIdOrderByAuditoriaCriadoEmAsc(galeria.getId());
         int quantidadeCoberta = quantidadeCoberta(pedidos);
-        int extras = Math.max(0, fotos.size() - galeria.getFotosInclusas());
+        int extrasEdicao;
+        int extrasProntas;
+        if (galeria.isCotasEntregaDefinidas()) {
+            extrasEdicao = Math.max(0, fotosEdicao - galeria.getFotosSelecionaveis());
+            extrasProntas = Math.max(0, fotosProntas - galeria.getFotosProntasInclusas());
+        } else {
+            extrasEdicao = Math.max(0, fotos.size() - galeria.getFotosInclusas());
+            extrasProntas = 0;
+        }
+        int extras = extrasEdicao + extrasProntas;
         if (extras < quantidadeCoberta) {
             throw new RegraDeNegocioException("EXTRAS_ABAIXO_DO_PAGO",
                     "A nova selecao tem menos fotos extras do que as ja cobertas "
@@ -872,11 +939,20 @@ public class GaleriaService implements GaleriaConsulta {
         String protocolo = "SEL-%d-%04d".formatted(LocalDate.now().getYear(),
                 selecaoRepository.count() + 1);
         SelecaoGaleria selecao = selecaoRepository.save(SelecaoGaleria.criar(
-                galeria.getId(), protocolo, fotos.size(), videos.size(), extras,
+                galeria.getId(), protocolo, fotos.size(), fotosEdicao, fotosProntas,
+                videos.size(), extras, extrasEdicao, extrasProntas,
                 valorExtras, ip, userAgent));
+        Set<String> extrasIds = new HashSet<>();
+        if (galeria.isCotasEntregaDefinidas()) {
+            marcarExtras(extrasIds, selecionadas, MidiaFinalidade.EDICAO,
+                    galeria.getFotosSelecionaveis());
+            marcarExtras(extrasIds, selecionadas, MidiaFinalidade.PRONTA,
+                    galeria.getFotosProntasInclusas());
+        }
         for (MidiaGaleria midia : selecionadas) {
             selecaoItemRepository.save(SelecaoItem.criar(
-                    selecao.getId(), midia.getId(), midia.getTipo()));
+                    selecao.getId(), midia.getId(), midia.getTipo(),
+                    midia.getFinalidade(), extrasIds.contains(midia.getId())));
         }
 
         PedidoExtras pedido = null;
@@ -1287,6 +1363,12 @@ public class GaleriaService implements GaleriaConsulta {
                     "Altere a finalidade antes de publicar a selecao. "
                             + "Depois disso, reabra a selecao para corrigir.");
         }
+        if (selecaoRepository.findFirstByGaleriaIdOrderByEnviadaEmDesc(galeriaId)
+                .filter(selecao -> selecao.getStatus() == SelecaoStatus.ENVIADA)
+                .isPresent()) {
+            throw new RegraDeNegocioException("FINALIDADE_BLOQUEADA",
+                    "Reabra a selecao antes de alterar a finalidade de uma foto.");
+        }
         if (midia.getTipo() != MidiaTipo.FOTO) {
             throw new RegraDeNegocioException("FINALIDADE_APENAS_FOTOS",
                     "Somente fotos podem ter a finalidade alterada.");
@@ -1307,6 +1389,42 @@ public class GaleriaService implements GaleriaConsulta {
                             ? " marcada como ja editada." : " marcada para edicao."));
         }
         return midiaResponse(midia, galeriaId, true, false);
+    }
+
+    /**
+     * Ajusta a divisao do pacote misto. O total de fotos inclusas nao muda.
+     *
+     * <p>So e permitido antes de o cliente enviar a selecao; depois disso o
+     * staff precisa reabrir a selecao para evitar mudar a regra em uso.
+     */
+    @Transactional
+    public GaleriaDtos.GaleriaResponse ajustarCotas(String galeriaId,
+                                                     int fotosProntasInclusas) {
+        Galeria galeria = obter(galeriaId);
+        if (galeria.getStatus() != GaleriaStatus.AGUARDANDO_UPLOAD
+                && galeria.getStatus() != GaleriaStatus.EM_SELECAO) {
+            throw new RegraDeNegocioException("COTAS_NAO_AJUSTAVEIS",
+                    "Ajuste as cotas antes de publicar a selecao.");
+        }
+        boolean selecaoEnviada = selecaoRepository
+                .findFirstByGaleriaIdOrderByEnviadaEmDesc(galeriaId)
+                .filter(selecao -> selecao.getStatus() == SelecaoStatus.ENVIADA)
+                .isPresent();
+        if (selecaoEnviada) {
+            throw new RegraDeNegocioException("COTAS_NAO_AJUSTAVEIS",
+                    "Reabra a selecao antes de ajustar as cotas de entrega.");
+        }
+        if (fotosProntasInclusas < 0
+                || fotosProntasInclusas > galeria.getFotosInclusas()) {
+            throw new RegraDeNegocioException("COTAS_INVALIDAS",
+                    "As fotos ja editadas inclusas devem estar entre 0 e o total do pacote.");
+        }
+        galeria.definirCotasEntrega(fotosProntasInclusas);
+        evento(galeria, EventoGaleriaTipo.COTAS_ENTREGA_ALTERADAS,
+                "Cotas ajustadas: %d para edicao e %d ja editadas."
+                        .formatted(galeria.getFotosSelecionaveis(),
+                                galeria.getFotosProntasInclusas()));
+        return response(galeria);
     }
 
     @Transactional
@@ -1449,9 +1567,15 @@ public class GaleriaService implements GaleriaConsulta {
                 ? List.of() : midiasDaSelecao(galeria.getId());
 
         int fotosSelecionadas = contarTipo(selecionadas, MidiaTipo.FOTO);
+        int fotosEdicaoSelecionadas = contarTipoFinalidade(selecionadas, MidiaTipo.FOTO,
+                MidiaFinalidade.EDICAO);
+        int fotosProntasSelecionadas = contarTipoFinalidade(selecionadas, MidiaTipo.FOTO,
+                MidiaFinalidade.PRONTA);
         int fotosLiberadas = contarTipoLiberado(selecionadas, MidiaTipo.FOTO);
         int videosSelecionados = contarTipo(selecionadas, MidiaTipo.VIDEO);
         int videosLiberados = contarTipoDisponivel(midias, MidiaTipo.VIDEO);
+        int fotosExtrasEdicao = selecao == null ? 0 : selecao.getFotosExtrasEdicao();
+        int fotosExtrasProntas = selecao == null ? 0 : selecao.getFotosExtrasProntas();
 
         // Links antigos de ENTREGA continuam expondo o original para a pagina
         // legada. O link unico nunca revela RAW; o download resolve a versao.
@@ -1470,6 +1594,10 @@ public class GaleriaService implements GaleriaConsulta {
                 "em_liberacao".equals(fase) || "entregue".equals(fase),
                 fase,
                 fotosSelecionadas,
+                fotosEdicaoSelecionadas,
+                fotosProntasSelecionadas,
+                fotosExtrasEdicao,
+                fotosExtrasProntas,
                 fotosLiberadas,
                 videosSelecionados,
                 videosLiberados,
@@ -1498,6 +1626,14 @@ public class GaleriaService implements GaleriaConsulta {
 
     private int contarTipo(List<MidiaGaleria> midias, MidiaTipo tipo) {
         return (int) midias.stream().filter(midia -> midia.getTipo() == tipo).count();
+    }
+
+    private int contarTipoFinalidade(List<MidiaGaleria> midias, MidiaTipo tipo,
+                                     MidiaFinalidade finalidade) {
+        return (int) midias.stream()
+                .filter(midia -> midia.getTipo() == tipo)
+                .filter(midia -> midia.getFinalidade() == finalidade)
+                .count();
     }
 
     private int contarTipoLiberado(List<MidiaGaleria> midias, MidiaTipo tipo) {
@@ -1808,7 +1944,9 @@ public class GaleriaService implements GaleriaConsulta {
             throw new RegraDeNegocioException("SELECAO_FOTO_INDISPONIVEL",
                     "Uma ou mais fotos selecionadas nao estao disponiveis para download.");
         }
+        // O ZIP do staff serve para edicao; fotos ja prontas nao entram nele.
         return fotos.stream()
+                .filter(foto -> foto.getFinalidade() == MidiaFinalidade.EDICAO)
                 .sorted(Comparator.comparingInt(MidiaGaleria::getOrdem))
                 .toList();
     }
@@ -2027,12 +2165,29 @@ public class GaleriaService implements GaleriaConsulta {
             throw new RegraDeNegocioException("SALDO_PENDENTE",
                     "Registre o recebimento integral do saldo final antes de publicar a galeria.");
         }
-        long fotos = midiaRepository.countByGaleriaIdAndTipoAndStatus(
-                galeria.getId(), MidiaTipo.FOTO, MidiaStatus.DISPONIVEL);
-        if (fotos < galeria.getFotosInclusas()) {
-            throw new RegraDeNegocioException("FOTOS_INSUFICIENTES",
-                    "Envie pelo menos %d fotos (%,d disponiveis)."
-                            .formatted(galeria.getFotosInclusas(), fotos));
+        if (!galeria.isCotasEntregaDefinidas()) {
+            long fotos = midiaRepository.countByGaleriaIdAndTipoAndStatus(
+                    galeria.getId(), MidiaTipo.FOTO, MidiaStatus.DISPONIVEL);
+            if (fotos < galeria.getFotosInclusas()) {
+                throw new RegraDeNegocioException("FOTOS_INSUFICIENTES",
+                        "Envie pelo menos %d fotos (%,d disponiveis)."
+                                .formatted(galeria.getFotosInclusas(), fotos));
+            }
+            return;
+        }
+        long fotosSelecionaveis = midiaRepository.countByGaleriaIdAndTipoAndStatusAndFinalidade(
+                galeria.getId(), MidiaTipo.FOTO, MidiaStatus.DISPONIVEL, MidiaFinalidade.EDICAO);
+        if (fotosSelecionaveis < galeria.getFotosSelecionaveis()) {
+            throw new RegraDeNegocioException("ESTOQUE_SELECAO_INSUFICIENTE",
+                    "Envie pelo menos %d foto(s) para selecao (%,d disponiveis)."
+                            .formatted(galeria.getFotosSelecionaveis(), fotosSelecionaveis));
+        }
+        long fotosProntas = midiaRepository.countByGaleriaIdAndTipoAndStatusAndFinalidade(
+                galeria.getId(), MidiaTipo.FOTO, MidiaStatus.DISPONIVEL, MidiaFinalidade.PRONTA);
+        if (fotosProntas < galeria.getFotosProntasInclusas()) {
+            throw new RegraDeNegocioException("ESTOQUE_PRONTAS_INSUFICIENTE",
+                    "Envie pelo menos %d foto(s) ja editada(s) (%,d disponiveis)."
+                            .formatted(galeria.getFotosProntasInclusas(), fotosProntas));
         }
     }
 
@@ -2100,6 +2255,14 @@ public class GaleriaService implements GaleriaConsulta {
         long fotosSelecionadas = selecionadas.stream()
                 .filter(midia -> midia.getTipo() == MidiaTipo.FOTO)
                 .count();
+        long fotosEdicaoSelecionadas = selecionadas.stream()
+                .filter(midia -> midia.getTipo() == MidiaTipo.FOTO)
+                .filter(midia -> midia.getFinalidade() == MidiaFinalidade.EDICAO)
+                .count();
+        long fotosProntasSelecionadas = selecionadas.stream()
+                .filter(midia -> midia.getTipo() == MidiaTipo.FOTO)
+                .filter(midia -> midia.getFinalidade() == MidiaFinalidade.PRONTA)
+                .count();
         long fotosProntas = selecionadas.stream()
                 .filter(midia -> midia.getTipo() == MidiaTipo.FOTO)
                 .filter(midia -> midia.prontaParaEntrega(galeria.isRawLiberado()))
@@ -2110,7 +2273,8 @@ public class GaleriaService implements GaleriaConsulta {
                 .count();
         PacoteResumo pacote = pacoteDaGaleria(galeria);
         return GaleriaDtos.GaleriaResponse.de(galeria, totalFotos, totalVideos,
-                fotosDisponiveis, videosDisponiveis, fotosSelecionadas, fotosProntas,
+                fotosDisponiveis, videosDisponiveis, fotosSelecionadas,
+                fotosEdicaoSelecionadas, fotosProntasSelecionadas, fotosProntas,
                 fotosLiberadas, null, galeria.getZipBaixadoEm(),
                 pacote == null ? null : pacote.nome(),
                 pacote == null ? null : pacote.corHex());
