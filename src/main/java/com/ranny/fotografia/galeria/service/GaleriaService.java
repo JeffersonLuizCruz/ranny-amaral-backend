@@ -2330,8 +2330,10 @@ public class GaleriaService implements GaleriaConsulta {
             }
         }
 
-        // A previa publica de foto final (editada ou PRONTA) usa o derivado limpo.
-        // Enquanto a foto esta em edicao, a previa continua marcada.
+        // A previa publica de foto PRONTA usa o derivado marcado enquanto a midia
+        // nao estiver disponivel para download; depois da liberacao usa o limpo.
+        // A foto EDICAO usa a previa limpa quando existe versao editada.
+        boolean disponivelParaDownload = midia.estaLiberada() || midia.baixavelSemLiberacao();
         String thumbLimpo = primeiroNaoNulo(thumbEditada, thumbOriginal);
         String webLimpo = primeiroNaoNulo(webEditada, webOriginal);
         String thumbMarcado = primeiroNaoNulo(thumbEditadaMarcada, thumbOriginalMarcada);
@@ -2341,7 +2343,9 @@ public class GaleriaService implements GaleriaConsulta {
         boolean previaMarcada;
         if (publico) {
             boolean temEdicaoLimpa = thumbEditada != null && webEditada != null;
-            boolean previaFinal = midia.prontaNaOrigem() || temEdicaoLimpa;
+            boolean previaFinal = midia.prontaNaOrigem()
+                    ? disponivelParaDownload
+                    : temEdicaoLimpa;
             if (previaFinal) {
                 thumbUrl = thumbLimpo;
                 webUrl = webLimpo;
@@ -2372,8 +2376,7 @@ public class GaleriaService implements GaleriaConsulta {
         }
         boolean editadaProcessando = midia.temVersaoEditada() && !temDerivadoEditado;
         return GaleriaDtos.MidiaResponse.de(midia, thumbUrl, webUrl, originalUrl, editadaUrl,
-                editadaProcessando, previaMarcada,
-                midia.estaLiberada() || midia.baixavelSemLiberacao());
+                editadaProcessando, previaMarcada, disponivelParaDownload);
     }
 
     private static String primeiroNaoNulo(String primeiro, String segundo) {

@@ -750,6 +750,28 @@ class GaleriaControllerSpec extends Specification {
         publica.midias[0].webUrl.contains("marca")
     }
 
+    def "foto pronta em selecao mantem previa marcada no link publico"() {
+        given:
+        def preparado = criarGaleriaComFoto("Cliente Pronta Em Selecao", "pronta")
+        def link = JsonCorpo.mapa(mockMvc.perform(
+                post("/api/v1/galerias/${preparado.galeriaId}/selecao/publicar"))
+                .andExpect(status().isOk())
+                .andReturn())
+
+        when:
+        def publica = JsonCorpo.mapa(mockMvc.perform(
+                get("/api/v1/public/galerias/${link.token}"))
+                .andExpect(status().isOk())
+                .andReturn())
+
+        then:
+        publica.midias[0].finalidade == "pronta"
+        !publica.midias[0].disponivelParaDownload
+        publica.midias[0].previaMarcada
+        publica.midias[0].thumbUrl.contains("marca")
+        publica.midias[0].webUrl.contains("marca")
+    }
+
     def "foto pronta na origem fica disponivel para download sem raw"() {
         given:
         def preparado = prepararGaleriaComSelecao("Cliente Foto Pronta", false, false,
@@ -881,6 +903,10 @@ class GaleriaControllerSpec extends Specification {
         detalhe.galeria.fotosLiberadas == 0
         antes.fase == "aguardando_pagamento"
         antes.midias.every { !it.disponivelParaDownload }
+        def prontaAntes = antes.midias.find { it.id == prontaId }
+        prontaAntes.previaMarcada
+        prontaAntes.thumbUrl.contains("marca")
+        prontaAntes.webUrl.contains("marca")
 
         when:
         pagarExtrasPendentes([galeriaId: preparado.galeriaId, linkToken: link.token])
@@ -890,7 +916,10 @@ class GaleriaControllerSpec extends Specification {
                 .andReturn())
 
         then:
-        depois.midias.find { it.id == prontaId }.disponivelParaDownload
+        def prontaDepois = depois.midias.find { it.id == prontaId }
+        prontaDepois.disponivelParaDownload
+        !prontaDepois.previaMarcada
+        !prontaDepois.thumbUrl.contains("marca")
         !depois.midias.find { it.id == preparado.midiaId }.disponivelParaDownload
     }
 

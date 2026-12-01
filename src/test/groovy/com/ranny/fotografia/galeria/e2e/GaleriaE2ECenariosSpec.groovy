@@ -138,6 +138,7 @@ class GaleriaE2ECenariosSpec extends Specification {
         when:
         selecionar(p.linkToken, p.edicaoIds + p.prontaIds)
         def antes = detalhe(p.galeriaId)
+        def pubAntes = publica(p.linkToken)
         isentarExtras(p.galeriaId)
         def depois = detalhe(p.galeriaId)
         def pub = publica(p.linkToken)
@@ -152,7 +153,12 @@ class GaleriaE2ECenariosSpec extends Specification {
         depois.selecao.valorExtras == 15.0d
         antes.galeria.fotosLiberadas == 0
         depois.galeria.fotosLiberadas == 3
-        pub.midias.findAll { it.finalidade == "pronta" }.every { it.disponivelParaDownload }
+        pubAntes.midias.findAll { it.finalidade == "pronta" }.every {
+            it.previaMarcada && !it.disponivelParaDownload
+        }
+        pub.midias.findAll { it.finalidade == "pronta" }.every {
+            !it.previaMarcada && it.disponivelParaDownload
+        }
         marcarPassou(r)
     }
 
