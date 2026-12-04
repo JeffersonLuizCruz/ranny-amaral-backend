@@ -345,8 +345,36 @@ public class Galeria {
         this.auditoria.marcarAtualizacao();
     }
 
-    public boolean aceitaNovasMidias() {
+    /**
+     * Indica se a galeria aceita uma nova midia do tipo informado.
+     *
+     * <p>Videos podem chegar depois da selecao e da entrega, porque o arquivo
+     * original e entregue como versao final. Fotos continuam restritas ao
+     * periodo de montagem, antes de a selecao ser enviada.
+     */
+    public boolean aceitaMidia(MidiaTipo tipo) {
+        if (estaExpurgada() || status == GaleriaStatus.CANCELADA || expurgoEmAndamento()) {
+            return false;
+        }
+        if (tipo == MidiaTipo.VIDEO) {
+            return true;
+        }
         return status == GaleriaStatus.AGUARDANDO_UPLOAD || status == GaleriaStatus.EM_SELECAO;
+    }
+
+    /**
+     * Invalida o ZIP de entrega depois que o conteudo da galeria muda.
+     *
+     * <p>O cliente precisa baixar um novo ZIP para a galeria voltar a atender
+     * aos criterios de expurgo, que exigem um download concluido do conteudo
+     * atual.
+     */
+    public void invalidarZip() {
+        if (zipBaixadoEm != null || zipConcluidoEm != null) {
+            zipBaixadoEm = null;
+            zipConcluidoEm = null;
+            auditoria.marcarAtualizacao();
+        }
     }
 
     private void exigirNaoExpurgada() {

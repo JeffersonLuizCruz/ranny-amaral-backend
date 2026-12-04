@@ -193,6 +193,99 @@ class RemocaoMidiasSpec extends Specification {
         sessao.estrategia() != null
     }
 
+    def "permite enviar video depois da selecao enviada"() {
+        given:
+        def galeria = criarGaleria("video-pos-selecao", 1)
+        galeria.publicarSelecao()
+        galeria.registrarSelecao("selecao-1", null)
+        galeriaRepository.save(galeria)
+        def request = new GaleriaDtos.IniciarMidiaUploadRequest(
+                "video.mp4", "video/mp4", 1024, "a" * 64, "video", "edicao")
+
+        when:
+        def sessao = galeriaService.iniciarUpload(galeria.id, request)
+
+        then:
+        sessao.arquivoId() != null
+    }
+
+    def "bloqueia envio de foto depois da selecao enviada"() {
+        given:
+        def galeria = criarGaleria("foto-pos-selecao", 0)
+        galeria.publicarSelecao()
+        galeria.registrarSelecao("selecao-1", null)
+        galeriaRepository.save(galeria)
+        def request = new GaleriaDtos.IniciarMidiaUploadRequest(
+                "foto.jpg", "image/jpeg", 1024, "a" * 64, "foto", "edicao")
+
+        when:
+        galeriaService.iniciarUpload(galeria.id, request)
+
+        then:
+        def erro = thrown(RegraDeNegocioException)
+        erro.codigo == "GALERIA_NAO_ACEITA_MIDIA"
+    }
+
+    def "remove video em edicao mesmo sem reabrir a selecao"() {
+        given:
+        def galeria = criarGaleria("video-em-edicao", 1)
+        galeria.publicarSelecao()
+        galeria.registrarSelecao("selecao-1", null)
+        galeria.iniciarEdicao()
+        galeriaRepository.save(galeria)
+        def video = criarMidia(galeria, MidiaTipo.VIDEO, "video.mp4", 1)
+
+        when:
+        galeriaService.removerMidia(galeria.id, video.id)
+
+        then:
+        midiaRepository.findById(video.id).get().status == MidiaStatus.REMOVIDA
+    }
+
+    def "remove video entregue e invalida o zip da galeria"() {
+        given:
+        def galeria = criarGaleria("video-entregue", 1)
+        galeria.publicarSelecao()
+        galeria.registrarSelecao("selecao-1", null)
+        galeria.iniciarEdicao()
+        galeria.registrarZipBaixado()
+        galeria.registrarZipConcluido()
+        galeria.publicarEntrega()
+        galeriaRepository.save(galeria)
+        def video = criarMidia(galeria, MidiaTipo.VIDEO, "video.mp4", 1)
+        video.entregar()
+        midiaRepository.saveAndFlush(video)
+
+        when:
+        galeriaService.removerMidia(galeria.id, video.id)
+
+        then:
+        midiaRepository.findById(video.id).get().status == MidiaStatus.REMOVIDA
+        def atualizada = galeriaRepository.findById(galeria.id).get()
+        atualizada.zipBaixadoEm == null
+        atualizada.zipConcluidoEm == null
+    }
+
+    def "nao remove video durante o expurgo"() {
+        given:
+        def galeria = criarGaleria("video-expurgo", 1)
+        galeria.publicarSelecao()
+        galeria.registrarSelecao("selecao-1", null)
+        galeria.iniciarEdicao()
+        galeria.publicarEntrega()
+        galeria.solicitarExpurgo("admin", "Teste de bloqueio")
+        galeriaRepository.save(galeria)
+        def video = criarMidia(galeria, MidiaTipo.VIDEO, "video.mp4", 1)
+
+        when:
+        galeriaService.removerMidia(galeria.id, video.id)
+
+        then:
+        def erro = thrown(RegraDeNegocioException)
+        erro.codigo == "MIDIA_NAO_REMOVIVEL"
+        midiaRepository.findById(video.id).get().status != MidiaStatus.REMOVIDA
+    }
+
     private MidiaGaleria criarMidia(Galeria galeria, MidiaTipo tipo, String nome, int ordem) {
         def finalidade = tipo == MidiaTipo.FOTO
                 ? ArquivoFinalidade.FOTO_ORIGINAL : ArquivoFinalidade.VIDEO_ORIGINAL

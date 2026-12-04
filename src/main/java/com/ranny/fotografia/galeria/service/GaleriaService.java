@@ -270,14 +270,16 @@ public class GaleriaService implements GaleriaConsulta {
     public GaleriaDtos.UploadSessaoResponse iniciarUpload(
             String galeriaId, GaleriaDtos.IniciarMidiaUploadRequest request) {
         Galeria galeria = obter(galeriaId);
-        if (!galeria.aceitaNovasMidias()) {
-            throw new RegraDeNegocioException("GALERIA_NAO_ACEITA_MIDIA",
-                    "A galeria nao aceita novas midias no status atual.");
-        }
         MidiaTipo tipo = MidiaTipo.de(request.tipo());
         if (tipo == null) {
             throw new RegraDeNegocioException("TIPO_MIDIA_INVALIDO",
                     "Informe o tipo da midia: foto ou video.");
+        }
+        if (!galeria.aceitaMidia(tipo)) {
+            throw new RegraDeNegocioException("GALERIA_NAO_ACEITA_MIDIA",
+                    tipo == MidiaTipo.VIDEO
+                            ? "A galeria nao aceita novos videos no status atual."
+                            : "A galeria nao aceita novas fotos no status atual.");
         }
         finalidadeUpload(request.finalidade(), tipo);
         ArquivoFinalidade finalidade = tipo == MidiaTipo.FOTO
@@ -305,6 +307,13 @@ public class GaleriaService implements GaleriaConsulta {
             throw new RegraDeNegocioException("TIPO_MIDIA_INVALIDO",
                     "Informe o tipo da midia: foto ou video.");
         }
+        // O upload de video pode comecar antes de uma transicao de status. Nesse
+        // caso, a conclusao nao pode criar a midia em galeria cancelada,
+        // expurgada ou com expurgo em andamento.
+        if (tipo == MidiaTipo.VIDEO && !galeria.aceitaMidia(tipo)) {
+            throw new RegraDeNegocioException("GALERIA_NAO_ACEITA_MIDIA",
+                    "A galeria nao aceita novos videos no status atual.");
+        }
         MidiaFinalidade finalidadeMidia = finalidadeUpload(request.finalidade(), tipo);
         ArquivoFinalidade finalidade = tipo == MidiaTipo.FOTO
                 ? ArquivoFinalidade.FOTO_ORIGINAL
@@ -325,6 +334,10 @@ public class GaleriaService implements GaleriaConsulta {
                 arquivo.tamanhoBytes(), proximaOrdem, finalidadeMidia);
         midiaRepository.save(midia);
         evento(galeria, EventoGaleriaTipo.MIDIA_ENVIADA, arquivo.nomeOriginal() + " enviada.");
+        if (tipo == MidiaTipo.VIDEO && galeria.getStatus() == GaleriaStatus.ENTREGUE) {
+            // O ZIP anterior nao representa mais o conteudo da entrega.
+            galeria.invalidarZip();
+        }
 
         if (tipo == MidiaTipo.FOTO) {
             if (processamentoAsync) {
@@ -352,7 +365,7 @@ public class GaleriaService implements GaleriaConsulta {
     public void removerMidia(String galeriaId, String midiaId) {
         Galeria galeria = obter(galeriaId);
         MidiaGaleria midia = midiaDaGaleria(galeriaId, midiaId);
-        validarRemocaoDeMidia(galeria);
+        validarRemocaoDeMidia(galeria, midia);
         if (midia.getStatus() == MidiaStatus.REMOVIDA) {
             return;
         }
@@ -365,7 +378,7 @@ public class GaleriaService implements GaleriaConsulta {
     public GaleriaDtos.RemoverMidiasResponse removerFotos(String galeriaId,
                                                           List<String> midiaIds) {
         Galeria galeria = obter(galeriaId);
-        validarRemocaoDeMidia(galeria);
+        validarRemocaoDeFotos(galeria);
         List<String> ids = idsUnicos(midiaIds);
         if (ids.isEmpty()) {
             throw new RegraDeNegocioException("LOTE_VAZIO",
@@ -410,8 +423,10 @@ public class GaleriaService implements GaleriaConsulta {
                                                   boolean expurgarOriginais,
                                                   boolean lote) {
         Set<String> idsRemovidos = new LinkedHashSet<>();
+        boolean removeuVideo = false;
         for (MidiaGaleria midia : midias) {
             idsRemovidos.add(midia.getId());
+            removeuVideo = removeuVideo || midia.getTipo() == MidiaTipo.VIDEO;
         }
 
         List<MidiaDerivado> derivados = derivadoRepository.findByMidiaIdIn(idsRemovidos);
@@ -475,9 +490,13 @@ public class GaleriaService implements GaleriaConsulta {
         if (!derivados.isEmpty()) {
             derivadoRepository.deleteAll(derivados);
         }
-        limparSelecaoRascunho(galeria, idsRemovidos);
+        limparSelecaoAposRemocao(galeria, idsRemovidos, removeuVideo);
         midias.forEach(MidiaGaleria::remover);
         midiaRepository.saveAll(midias);
+        if (removeuVideo && galeria.getStatus() == GaleriaStatus.ENTREGUE) {
+            // O ZIP baixado antes da troca nao representa mais a entrega atual.
+            galeria.invalidarZip();
+        }
 
         if (!arquivosParaExpurgar.isEmpty()) {
             arquivoConsulta.marcarExpurgados(arquivosParaExpurgar);
@@ -500,9 +519,18 @@ public class GaleriaService implements GaleriaConsulta {
         return new ResultadoRemocao(midias.size(), bytesLiberados);
     }
 
-    private void limparSelecaoRascunho(Galeria galeria, Set<String> midiaIds) {
+    /**
+     * Remove itens da selecao mais recente e recalcula os contadores.
+     *
+     * <p>Fotos so podem sair no rascunho reaberto; videos podem sair de uma
+     * selecao ja enviada ou entregue, porque o video e entregue como original e
+     * pode ser substituido depois.
+     */
+    private void limparSelecaoAposRemocao(Galeria galeria, Set<String> midiaIds,
+                                          boolean incluirSelecaoEnviada) {
         selecaoRepository.findFirstByGaleriaIdOrderByEnviadaEmDesc(galeria.getId())
-                .filter(selecao -> selecao.getStatus() == SelecaoStatus.REABERTA)
+                .filter(selecao -> incluirSelecaoEnviada
+                        || selecao.getStatus() == SelecaoStatus.REABERTA)
                 .ifPresent(selecao -> {
                     selecaoItemRepository.deleteBySelecaoIdAndMidiaIdIn(
                             selecao.getId(), midiaIds);
@@ -557,7 +585,20 @@ public class GaleriaService implements GaleriaConsulta {
                 .forEach(midia -> extrasIds.add(midia.getId()));
     }
 
-    private void validarRemocaoDeMidia(Galeria galeria) {
+    private void validarRemocaoDeMidia(Galeria galeria, MidiaGaleria midia) {
+        if (midia.getTipo() == MidiaTipo.VIDEO) {
+            // O video e entregue como original e pode ser substituido em
+            // qualquer etapa ativa, inclusive depois da entrega.
+            if (!galeria.aceitaMidia(MidiaTipo.VIDEO)) {
+                throw new RegraDeNegocioException("MIDIA_NAO_REMOVIVEL",
+                        "Videos nao podem ser removidos neste estado da galeria.");
+            }
+            return;
+        }
+        validarRemocaoDeFotos(galeria);
+    }
+
+    private void validarRemocaoDeFotos(Galeria galeria) {
         if (galeria.getStatus() != GaleriaStatus.AGUARDANDO_UPLOAD
                 && galeria.getStatus() != GaleriaStatus.EM_SELECAO) {
             throw new RegraDeNegocioException("MIDIA_NAO_REMOVIVEL",
@@ -566,6 +607,9 @@ public class GaleriaService implements GaleriaConsulta {
     }
 
     private void validarMidiaNaoEntregue(MidiaGaleria midia) {
+        if (midia.getTipo() == MidiaTipo.VIDEO) {
+            return;
+        }
         if (midia.estaEntregue()) {
             throw new RegraDeNegocioException("MIDIA_ENTREGUE_NAO_PODE_SER_REMOVIDA",
                     "Midias ja entregues nao podem ser removidas.");
@@ -1358,7 +1402,7 @@ public class GaleriaService implements GaleriaConsulta {
                                                         String valor) {
         Galeria galeria = obter(galeriaId);
         MidiaGaleria midia = midiaDaGaleria(galeriaId, midiaId);
-        if (!galeria.aceitaNovasMidias()) {
+        if (!galeria.aceitaMidia(MidiaTipo.FOTO)) {
             throw new RegraDeNegocioException("FINALIDADE_BLOQUEADA",
                     "Altere a finalidade antes de publicar a selecao. "
                             + "Depois disso, reabra a selecao para corrigir.");

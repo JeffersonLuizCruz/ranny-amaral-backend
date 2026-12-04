@@ -11,7 +11,13 @@ public enum MidiaTipo {
     }
 
     public static MidiaTipo de(String valor) {
-        return valor == null || valor.isBlank() ? null
-                : MidiaTipo.valueOf(valor.trim().toUpperCase(Locale.ROOT));
+        if (valor == null || valor.isBlank()) {
+            return null;
+        }
+        try {
+            return valueOf(valor.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
     }
 }

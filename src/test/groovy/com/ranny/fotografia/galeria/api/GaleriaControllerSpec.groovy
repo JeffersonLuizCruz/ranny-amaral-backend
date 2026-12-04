@@ -264,6 +264,108 @@ class GaleriaControllerSpec extends Specification {
         JsonCorpo.mapa(download).url != null
     }
 
+    def "aceita video depois da entrega, expoe no link e invalida o zip"() {
+        given:
+        def preparado = prepararGaleriaComSelecao("Cliente Video Tardio")
+        enviarVersaoEditada(preparado, Color.BLUE)
+        mockMvc.perform(post("/api/v1/galerias/${preparado.galeriaId}/entrega/entregar"))
+                .andExpect(status().isOk())
+        mockMvc.perform(get("/api/v1/public/galerias/${preparado.linkToken}/download-zip")
+                .param("versao", "auto"))
+                .andExpect(status().isOk())
+        assert galeriaRepository.findById(preparado.galeriaId).get().zipConcluidoEm != null
+
+        when:
+        def videoId = enviarVideo(preparado.galeriaId, "video-tardio.mp4",
+                "0000ftypisom-video-tardio".bytes)
+        def publico = JsonCorpo.mapa(mockMvc.perform(
+                get("/api/v1/public/galerias/${preparado.linkToken}"))
+                .andExpect(status().isOk())
+                .andReturn())
+        def detalhe = JsonCorpo.mapa(mockMvc.perform(
+                get("/api/v1/galerias/${preparado.galeriaId}"))
+                .andExpect(status().isOk())
+                .andReturn())
+        def armazenamento = JsonCorpo.mapa(mockMvc.perform(
+                get("/api/v1/galerias/${preparado.galeriaId}/armazenamento"))
+                .andExpect(status().isOk())
+                .andReturn())
+        def atualizada = galeriaRepository.findById(preparado.galeriaId).get()
+
+        then:
+        detalhe.galeria.status == "entregue"
+        publico.midias.any { it.id == videoId && it.disponivelParaDownload }
+        atualizada.zipBaixadoEm == null
+        atualizada.zipConcluidoEm == null
+        !armazenamento.elegivel
+        armazenamento.motivoBloqueio.contains("ZIP")
+    }
+
+    def "bloqueia foto depois da entrega"() {
+        given:
+        def preparado = prepararGaleriaComSelecao("Cliente Foto Tardia")
+        enviarVersaoEditada(preparado, Color.GREEN)
+        mockMvc.perform(post("/api/v1/galerias/${preparado.galeriaId}/entrega/entregar"))
+                .andExpect(status().isOk())
+
+        when:
+        def resultado = mockMvc.perform(post("/api/v1/galerias/${preparado.galeriaId}/midias/upload")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        nomeArquivo   : "foto-tardia.jpg",
+                        mimeType      : "image/jpeg",
+                        tamanho       : 3,
+                        checksumSha256: "a" * 64,
+                        tipo          : "foto",
+                        finalidade    : "edicao"])))
+                .andReturn()
+
+        then:
+        resultado.response.status == 422
+        JsonCorpo.mapa(resultado).codigo == "GALERIA_NAO_ACEITA_MIDIA"
+    }
+
+    def "remove video selecionado depois da entrega e invalida o zip"() {
+        given:
+        def preparado = prepararGaleriaComSelecao(
+                "Cliente Substitui Video", false, true)
+        mockMvc.perform(post("/api/v1/galerias/${preparado.galeriaId}/selecao/reabrir"))
+                .andExpect(status().isOk())
+        mockMvc.perform(post("/api/v1/public/galerias/${preparado.linkToken}/selecao")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        fotoIds : [preparado.midiaId],
+                        videoIds: [preparado.videoId]])))
+                .andExpect(status().isOk())
+        enviarVersaoEditada(preparado, Color.RED)
+        mockMvc.perform(post("/api/v1/galerias/${preparado.galeriaId}/entrega/entregar"))
+                .andExpect(status().isOk())
+        mockMvc.perform(get("/api/v1/public/galerias/${preparado.linkToken}/download-zip")
+                .param("versao", "auto"))
+                .andExpect(status().isOk())
+        assert galeriaRepository.findById(preparado.galeriaId).get().zipConcluidoEm != null
+
+        when:
+        mockMvc.perform(delete("/api/v1/galerias/${preparado.galeriaId}/midias/${preparado.videoId}"))
+                .andExpect(status().isOk())
+        def publico = JsonCorpo.mapa(mockMvc.perform(
+                get("/api/v1/public/galerias/${preparado.linkToken}"))
+                .andExpect(status().isOk())
+                .andReturn())
+        def detalhe = JsonCorpo.mapa(mockMvc.perform(
+                get("/api/v1/galerias/${preparado.galeriaId}"))
+                .andExpect(status().isOk())
+                .andReturn())
+        def atualizada = galeriaRepository.findById(preparado.galeriaId).get()
+
+        then:
+        publico.midias.every { it.id != preparado.videoId }
+        !detalhe.selecao.videoIds.contains(preparado.videoId)
+        detalhe.selecao.videosSelecionados == 0
+        atualizada.zipBaixadoEm == null
+        atualizada.zipConcluidoEm == null
+    }
+
     def "video baixa mesmo com extras pendentes, mas a foto continua bloqueada"() {
         given:
         def preparado = prepararGaleriaComSelecao(

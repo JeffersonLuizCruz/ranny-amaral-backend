@@ -294,14 +294,19 @@ bucket. O download do staff agora é protegido pelo JWT.
 - Upload direto ao Garage/S3 com progresso e deduplicação (retomada após reload ainda pendente — DT-006).
 - Fotos geram derivados `thumb-400` e `web-1600` via processamento de imagem.
 - Vídeos são armazenados e entregues como original nesta fase. O envio é permitido
-  mesmo quando a galeria não tem vídeo incluso no pacote; `videosInclusos` não bloqueia
-  upload nem publicação. O vídeo fica disponível para download no link público assim que
-  a galeria é publicada (`EM_SELECAO`), sem depender de seleção, liberação ou extras.
+  em todas as etapas ativas da galeria (`AGUARDANDO_UPLOAD`, `EM_SELECAO`,
+  `SELECAO_ENVIADA`, `EM_EDICAO` e `ENTREGUE`), mesmo quando o pacote não inclui vídeo;
+  `videosInclusos` não bloqueia upload nem publicação. O vídeo fica disponível para
+  download no link público assim que a galeria é publicada (`EM_SELECAO`), sem depender
+  de seleção, liberação ou extras.
 - **Prévia pública:** fotos em edição usam o derivado com marca d'água. Fotos finais
   (versão editada ou finalidade `pronta`) usam o derivado limpo. A versão editada não
   gera derivados marcados.
-- **Remoção de mídia** só é permitida em `aguardando_upload`/`em_selecao`; mídia com `entregue_em`
-  nunca pode ser removida. A remoção individual de foto mantém o original para deduplicação.
+- **Remoção de mídia:** fotos só podem ser removidas em `aguardando_upload`/`em_selecao` e nunca
+  depois de entregues. Vídeos podem ser removidos ou substituídos em qualquer etapa ativa,
+  inclusive `entregue`; ao remover ou enviar vídeo em galeria entregue, `zip_baixado_em` e
+  `zip_concluido_em` são invalidados e o cliente precisa baixar um novo ZIP antes do expurgo.
+  A remoção individual de foto mantém o original para deduplicação.
 - **Remoção em lote de fotos:** `POST /api/v1/galerias/{id}/midias/remover` com
   `{ "midiaIds": [...] }` (até 500 IDs, somente fotos). O lote expurga originais, versões editadas e
   derivados das fotos removidas, limpa itens da seleção reaberta e preserva os vídeos.

@@ -187,6 +187,113 @@ class ExpurgoGaleriaSpec extends Specification {
         storage.objetos().containsKey(chaveExtras)
     }
 
+    def "expurgo inclui o video original da galeria"() {
+        given: "galeria entregue com foto e video, ZIP concluido"
+        def cenario = galeriaEntregueComVideo()
+        mockMvc.perform(get("/api/v1/public/galerias/${cenario.token}/download-zip")
+                .param("versao", "auto"))
+                .andExpect(status().isOk())
+
+        def antes = JsonCorpo.mapa(mockMvc.perform(
+                get("/api/v1/galerias/${cenario.galeriaId}/armazenamento"))
+                .andExpect(status().isOk())
+                .andReturn())
+        def videoArquivo = arquivoRepository.findById(cenario.videoArquivoId).orElseThrow()
+        assert videoArquivo.status != ArquivoStatus.EXPURGADO
+        assert antes.grupos.any {
+            it.finalidade == "VIDEO_ORIGINAL" && it.bytes == cenario.videoTamanho
+        }
+
+        when:
+        def solicitacao = expurgoService.solicitar(cenario.galeriaId,
+                "Cliente baixou o ZIP", cenario.clienteNome, "admin@teste.com")
+        expurgoService.executar(cenario.galeriaId)
+
+        then:
+        solicitacao.bytesEstimados() >= cenario.videoTamanho
+        arquivoRepository.findById(cenario.videoArquivoId).orElseThrow().status ==
+                ArquivoStatus.EXPURGADO
+        def depois = JsonCorpo.mapa(mockMvc.perform(
+                get("/api/v1/galerias/${cenario.galeriaId}/armazenamento"))
+                .andExpect(status().isOk())
+                .andReturn())
+        depois.totalBytes == 0
+        depois.quantidadeArquivos == 0
+        galeriaRepository.findById(cenario.galeriaId).orElseThrow().bytesExpurgados > 0
+    }
+
+    private Map galeriaEntregueComVideo() {
+        def cliente = Cenario.cliente(clienteRepository, "Cliente Expurgo Video")
+        def pacote = Cenario.pacote(pacoteRepository, "Galeria", new BigDecimal("1000.00"),
+                1, 0, new BigDecimal("50.00"), null, List.of())
+        def agendamento = Cenario.agendamento(agendamentoRepository, cliente, pacote,
+                Cenario.amanhaAsDez(), StatusAgendamento.REALIZADO)
+        agendamento.atualizarPagamentoEntrada(
+                new BigDecimal("300.00"), new BigDecimal("30.00"),
+                PagamentoEntrada.confirmada(new BigDecimal("300.00"), new BigDecimal("30.00"),
+                        Instant.now(), "Teste"))
+        agendamento.atualizarPagamentoFinal(
+                PagamentoSaldo.recebido(new BigDecimal("700.00"), FormaPagamentoSaldo.PIX,
+                        Instant.now(), "Teste"))
+        agendamentoRepository.saveAndFlush(agendamento)
+
+        def galeria = JsonCorpo.mapa(mockMvc.perform(post("/api/v1/galerias")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([agendamentoId: agendamento.id])))
+                .andExpect(status().isOk())
+                .andReturn())
+
+        def original = imagemJpeg(Color.BLUE)
+        def arquivoOriginal = enviarFoto(galeria.id, "foto.jpg", original)
+        def link = JsonCorpo.mapa(mockMvc.perform(
+                post("/api/v1/galerias/${galeria.id}/selecao/publicar"))
+                .andExpect(status().isOk())
+                .andReturn())
+
+        mockMvc.perform(post("/api/v1/public/galerias/${link.token}/selecao")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([fotoIds: [arquivoOriginal.midiaId], videoIds: []])))
+                .andExpect(status().isOk())
+
+        def video = enviarVideo(galeria.id, "video.mp4",
+                "0000ftypisom-video-expurgo".bytes)
+
+        def editada = imagemJpeg(Color.RED)
+        enviarVersaoEditada(galeria.id, arquivoOriginal.midiaId, editada)
+        mockMvc.perform(post("/api/v1/galerias/${galeria.id}/entrega/publicar"))
+                .andExpect(status().isOk())
+
+        return [
+                galeriaId     : galeria.id as String,
+                clienteNome   : "Cliente Expurgo Video",
+                token         : link.token as String,
+                videoArquivoId: video.arquivoId as String,
+                videoTamanho  : "0000ftypisom-video-expurgo".bytes.length
+        ]
+    }
+
+    private Map enviarVideo(String galeriaId, String nome, byte[] video) {
+        storage.simular(video.length, "video/mp4", video)
+        def sessao = JsonCorpo.mapa(mockMvc.perform(post("/api/v1/galerias/${galeriaId}/midias/upload")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        nomeArquivo   : nome,
+                        mimeType      : "video/mp4",
+                        tamanho       : video.length,
+                        checksumSha256: sha256(video),
+                        tipo          : "video"
+                ])))
+                .andExpect(status().isOk())
+                .andReturn())
+        def midia = JsonCorpo.mapa(mockMvc.perform(
+                post("/api/v1/galerias/${galeriaId}/midias/upload/${sessao.arquivoId}/complete")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(JsonCorpo.json([partes: [], tipo: "video"])))
+                .andExpect(status().isOk())
+                .andReturn())
+        return [midiaId: midia.id, arquivoId: sessao.arquivoId]
+    }
+
     private Map galeriaEntregue() {
         def cliente = Cenario.cliente(clienteRepository, "Cliente Expurgo")
         def pacote = Cenario.pacote(pacoteRepository, "Galeria", new BigDecimal("1000.00"),
