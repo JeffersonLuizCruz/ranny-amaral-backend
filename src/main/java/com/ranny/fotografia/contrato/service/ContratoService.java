@@ -170,12 +170,12 @@ public class ContratoService implements ContratoConsulta {
     @Transactional
     public ContratoResponse atualizar(String id, ContratoRequest request) {
         Contrato contrato = obter(id);
-        if (contrato.getStatusAceite() != StatusAceite.RASCUNHO) {
-            throw new RegraDeNegocioException("CONTRATO_NAO_EDITAVEL",
-                    "Somente contratos em rascunho podem ser alterados.");
-        }
+        contrato.validarAtualizacaoProposta();
         DadosContrato dados = montarDados(request, contrato.getNumero(), contrato.getDataEmissao());
         contrato.atualizar(dados);
+        // Se a proposta estava pendente/expirada, o agregado voltou para rascunho
+        // e o link anterior nao pode mais ser aceito.
+        cancelarLinksAbertos(contrato.getId());
         publicar(contrato);
         return ContratoResponse.de(contrato);
     }

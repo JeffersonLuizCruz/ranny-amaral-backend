@@ -221,10 +221,85 @@ class ContratoControllerSpec extends Specification {
         "o modelo esta nulo"     | [modeloId: null]        | "modeloId"
     }
 
-    def "impede editar contrato que saiu do rascunho"() {
+    def "atualiza proposta pendente, invalida o link ativo e volta para rascunho"() {
         given:
         def contrato = criarContrato()
+        def link = gerarLink(contrato.id)
+
+        when:
+        def resultado = mockMvc.perform(put("/api/v1/contratos/${contrato.id}")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json(corpoPadrao() + [valorTotal: 1200.00])))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath('$.statusAceite').value("rascunho"))
+                .andExpect(jsonPath('$.valorTotal').value(1200.0d))
+                .andReturn()
+
+        then:
+        def json = JsonCorpo.mapa(resultado)
+        json.solicitacaoAtualId == null
+        json.dataValidade == null
+        json.historico.find { it.tipo == "link_cancelado" }
+        json.historico.find { it.tipo == "atualizado" }
+        solicitacaoRepository.findById(link.id as String).get().status == StatusSolicitacaoAceite.CANCELADA
+    }
+
+    def "atualiza proposta expirada e volta para rascunho"() {
+        given:
+        def contrato = criarContrato()
+        def link = gerarLink(contrato.id)
+        def entidade = contratoRepository.findById(contrato.id as String).get()
+        entidade.expirar()
+        contratoRepository.saveAndFlush(entidade)
+
+        when:
+        def resultado = mockMvc.perform(put("/api/v1/contratos/${contrato.id}")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json(corpoPadrao() + [valorTotal: 1200.00])))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath('$.statusAceite').value("rascunho"))
+                .andReturn()
+
+        then:
+        JsonCorpo.mapa(resultado).dataValidade == null
+        solicitacaoRepository.findById(link.id as String).get().status == StatusSolicitacaoAceite.CANCELADA
+    }
+
+    def "reabre saldo final quando a proposta passa de zero para valor a receber"() {
+        given:
+        def contrato = JsonCorpo.mapa(mockMvc.perform(post("/api/v1/contratos")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json(corpoPadrao() + [
+                        valorEntrada    : 1000.00,
+                        percentualEntrada: 100.00
+                ])))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath('$.statusSaldoFinal').value("isento"))
+                .andReturn())
         gerarLink(contrato.id)
+
+        when:
+        def resultado = mockMvc.perform(put("/api/v1/contratos/${contrato.id}")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json(corpoPadrao() + [
+                        valorTotal       : 1500.00,
+                        valorEntrada     : 300.00,
+                        percentualEntrada: 20.00
+                ])))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath('$.saldoRestante').value(1200.0d))
+                .andExpect(jsonPath('$.statusSaldoFinal').value("pendente"))
+                .andReturn()
+
+        then:
+        JsonCorpo.mapa(resultado).statusAceite == "rascunho"
+    }
+
+    def "nao edita proposta pendente com pagamento confirmado"() {
+        given:
+        def contrato = criarContrato()
+        def link = gerarLink(contrato.id)
+        confirmarEntrada(contrato.id)
 
         when:
         def resultado = mockMvc.perform(put("/api/v1/contratos/${contrato.id}")
@@ -234,7 +309,25 @@ class ContratoControllerSpec extends Specification {
 
         then:
         resultado.response.status == 422
-        JsonCorpo.mapa(resultado).codigo == "CONTRATO_NAO_EDITAVEL"
+        JsonCorpo.mapa(resultado).codigo == "CONTRATO_COM_PAGAMENTO"
+        solicitacaoRepository.findById(link.id as String).get().status == StatusSolicitacaoAceite.PENDENTE
+    }
+
+    def "nao edita contrato aceito"() {
+        given:
+        def contrato = criarContrato()
+        def link = gerarLink(contrato.id)
+        aceitar(link.token)
+
+        when:
+        def resultado = mockMvc.perform(put("/api/v1/contratos/${contrato.id}")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json(corpoPadrao() + [valorTotal: 1200.00])))
+                .andReturn()
+
+        then:
+        resultado.response.status == 422
+        JsonCorpo.mapa(resultado).codigo == "CONTRATO_ACEITO"
     }
 
     def "exclui rascunho e bloqueia exclusao depois de gerar link"() {

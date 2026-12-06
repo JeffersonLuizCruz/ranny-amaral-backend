@@ -196,8 +196,20 @@ public class Contrato {
         return contrato;
     }
 
+    /**
+     * Atualiza uma proposta ainda nao assinada.
+     *
+     * <p>Rascunhos sao editados normalmente. Contratos pendentes ou expirados
+     * representam uma proposta enviada e ainda sem aceite: a edicao invalida o
+     * link aberto e devolve o contrato para rascunho. Contratos aceitos,
+     * cancelados ou substituidos nao passam por aqui.
+     */
     public void atualizar(DadosContrato dados) {
-        validarRascunho();
+        validarAtualizacaoProposta();
+        boolean invalidarLink = statusAceite == StatusAceite.PENDENTE
+                || statusAceite == StatusAceite.EXPIRADO
+                || solicitacaoAtualId != null;
+
         aplicarDados(dados);
         if (pagamento == null) {
             pagamento = PagamentoEntrada.pendente(dados.valorEntrada(), dados.percentualEntrada());
@@ -212,8 +224,46 @@ public class Contrato {
             pagamentoFinal.redefinirValor(saldoRestante);
         }
         statusPagamentoFinal = pagamentoFinal.getStatus();
+
+        if (invalidarLink) {
+            this.statusAceite = StatusAceite.RASCUNHO;
+            this.solicitacaoAtualId = null;
+            this.dataValidade = null;
+            adicionarHistorico(ContratoEventoTipo.LINK_CANCELADO,
+                    "Link de aceite invalidado pela edicao da proposta.", Instant.now());
+        }
+
         adicionarHistorico(ContratoEventoTipo.ATUALIZADO, "Contrato atualizado.", Instant.now());
         auditoria.marcarAtualizacao();
+    }
+
+    /**
+     * Valida se o contrato pode ser editado enquanto proposta.
+     *
+     * <p>Pagamento confirmado exige estorno ou credito antes da edicao; contratos
+     * aceitos exigem substituicao.
+     */
+    public void validarAtualizacaoProposta() {
+        switch (statusAceite) {
+            case ACEITO -> throw new RegraDeNegocioException("CONTRATO_ACEITO",
+                    "Contrato aceito nao pode ser editado. Use a substituicao de contrato.");
+            case SUBSTITUIDO -> throw new RegraDeNegocioException("CONTRATO_SUBSTITUIDO",
+                    "Contrato substituido nao pode ser editado.");
+            case CANCELADO -> throw new RegraDeNegocioException("CONTRATO_CANCELADO",
+                    "Contrato cancelado nao pode ser editado.");
+            default -> {
+                // RASCUNHO, PENDENTE e EXPIRADO sao propostas editaveis.
+            }
+        }
+
+        boolean entradaConfirmada = pagamento != null
+                && pagamento.getStatus() == PagamentoStatus.CONFIRMADO;
+        boolean saldoConfirmado = pagamentoFinal != null
+                && pagamentoFinal.getStatus() == PagamentoStatus.CONFIRMADO;
+        if (entradaConfirmada || saldoConfirmado) {
+            throw new RegraDeNegocioException("CONTRATO_COM_PAGAMENTO",
+                    "O contrato possui pagamento confirmado. Registre estorno ou credito antes de editar a proposta.");
+        }
     }
 
     /** Duplica o contrato como novo rascunho, sem aceite, link ou comprovantes. */

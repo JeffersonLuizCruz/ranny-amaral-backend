@@ -71,7 +71,7 @@ public class ContratoController {
     }
 
     @PutMapping("/{id}")
-    @Operation(summary = "Atualiza um contrato em rascunho")
+    @Operation(summary = "Atualiza uma proposta de contrato em rascunho, pendente ou expirada")
     public ContratoResponse atualizar(@PathVariable String id,
                                       @Valid @RequestBody ContratoRequest request) {
         return contratoService.atualizar(id, request);

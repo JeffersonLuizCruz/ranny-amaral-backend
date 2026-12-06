@@ -602,4 +602,88 @@ class ContratoAgendaSyncSpec extends Specification {
         resultado.response.status == 422
         JsonCorpo.mapa(resultado).codigo == "AGENDAMENTO_NAO_SUBSTITUIVEL"
     }
+
+    def "permite editar o agendamento enquanto o contrato esta em rascunho"() {
+        given:
+        def modelo = Cenario.modelo(modeloRepository)
+        def cliente = Cenario.cliente(clienteRepository)
+        def pacote = Cenario.pacote(pacoteRepository)
+        def agendamento = Cenario.agendamento(agendamentoRepository, cliente, pacote)
+
+        def contrato = JsonCorpo.mapa(mockMvc.perform(post("/api/v1/contratos")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        modeloId         : modelo.id,
+                        clienteId        : cliente.id,
+                        agendamentoId    : agendamento.id,
+                        pacoteId         : pacote.id,
+                        valorTotal       : 1000.00,
+                        percentualEntrada: 30.00
+                ])))
+                .andExpect(status().isCreated())
+                .andReturn())
+
+        aguardar { agendamentoRepository.findById(agendamento.id).get().contratoId == contrato.id }
+
+        when:
+        def resultado = mockMvc.perform(put("/api/v1/agenda/${agendamento.id}")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        clienteId     : cliente.id,
+                        pacoteId      : pacote.id,
+                        dataHoraInicio: agendamento.dataHoraInicio.toString(),
+                        dataHoraFim   : agendamento.dataHoraFim.toString(),
+                        local         : "Estúdio atualizado"
+                ])))
+                .andExpect(status().isOk())
+                .andReturn()
+
+        then:
+        JsonCorpo.mapa(resultado).local == "Estúdio atualizado"
+    }
+
+    def "bloqueia edicao do agendamento enquanto o contrato esta pendente"() {
+        given:
+        def modelo = Cenario.modelo(modeloRepository)
+        def cliente = Cenario.cliente(clienteRepository)
+        def pacote = Cenario.pacote(pacoteRepository)
+        def agendamento = Cenario.agendamento(agendamentoRepository, cliente, pacote)
+
+        def contrato = JsonCorpo.mapa(mockMvc.perform(post("/api/v1/contratos")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        modeloId         : modelo.id,
+                        clienteId        : cliente.id,
+                        agendamentoId    : agendamento.id,
+                        pacoteId         : pacote.id,
+                        valorTotal       : 1000.00,
+                        percentualEntrada: 30.00
+                ])))
+                .andExpect(status().isCreated())
+                .andReturn())
+
+        mockMvc.perform(post("/api/v1/contratos/${contrato.id}/links-aceite")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"))
+                .andExpect(status().isOk())
+
+        aguardar { agendamentoRepository.findById(agendamento.id).get().contratoId == contrato.id }
+
+        when:
+        def resultado = mockMvc.perform(put("/api/v1/agenda/${agendamento.id}")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        clienteId     : cliente.id,
+                        pacoteId      : pacote.id,
+                        dataHoraInicio: agendamento.dataHoraInicio.toString(),
+                        dataHoraFim   : agendamento.dataHoraFim.toString(),
+                        local         : agendamento.local
+                ])))
+                .andReturn()
+
+        then:
+        resultado.response.status == 422
+        JsonCorpo.mapa(resultado).codigo == "CONTRATO_PENDENTE_NAO_EDITAVEL"
+        agendamentoRepository.findById(agendamento.id).get().pacoteId == pacote.id
+    }
 }

@@ -148,11 +148,18 @@ public class PagamentoEntrada {
 
     /** Atualiza valor/percentual preservando o historico de confirmacao. */
     public void redefinir(BigDecimal valor, BigDecimal percentual) {
+        BigDecimal anterior = this.valor;
         this.valor = valor;
         this.percentual = percentual;
         if (valor == null || valor.signum() <= 0) {
             this.status = PagamentoStatus.ISENTO;
-        } else if (status == null || status == PagamentoStatus.ISENTO) {
+            return;
+        }
+        // Entrada isenta por valor zero volta a pendente quando a nova proposta
+        // passa a cobrar. Isencoes com valor positivo continuam preservadas.
+        if (status == null
+                || (status == PagamentoStatus.ISENTO
+                && (anterior == null || anterior.signum() <= 0))) {
             this.status = PagamentoStatus.PENDENTE;
         }
     }

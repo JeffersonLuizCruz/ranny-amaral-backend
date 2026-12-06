@@ -2,6 +2,7 @@ package com.ranny.fotografia.agenda.service;
 
 import com.ranny.fotografia.agenda.AgendamentoConsulta;
 import com.ranny.fotografia.agenda.AgendamentoConsulta.ResumoAgendamento;
+import com.ranny.fotografia.agenda.ContratoDoAgendamentoConsulta;
 import com.ranny.fotografia.agenda.api.AgendaRequests;
 import com.ranny.fotografia.agenda.api.AgendamentoRequest;
 import com.ranny.fotografia.agenda.api.AgendamentoResponse;
@@ -61,15 +62,18 @@ public class AgendaService implements AgendamentoConsulta {
     private final BloqueioAgendaRepository bloqueioAgendaRepository;
     private final ClienteConsulta clienteConsulta;
     private final PacoteConsulta pacoteConsulta;
+    private final ContratoDoAgendamentoConsulta contratoDoAgendamentoConsulta;
 
     public AgendaService(AgendamentoRepository agendamentoRepository,
                          BloqueioAgendaRepository bloqueioAgendaRepository,
                          ClienteConsulta clienteConsulta,
-                         PacoteConsulta pacoteConsulta) {
+                         PacoteConsulta pacoteConsulta,
+                         ContratoDoAgendamentoConsulta contratoDoAgendamentoConsulta) {
         this.agendamentoRepository = agendamentoRepository;
         this.bloqueioAgendaRepository = bloqueioAgendaRepository;
         this.clienteConsulta = clienteConsulta;
         this.pacoteConsulta = pacoteConsulta;
+        this.contratoDoAgendamentoConsulta = contratoDoAgendamentoConsulta;
     }
 
     @Transactional(readOnly = true)
@@ -177,6 +181,9 @@ public class AgendaService implements AgendamentoConsulta {
     @Transactional
     public AgendamentoResponse atualizar(String id, AgendamentoRequest request) {
         Agendamento agendamento = obter(id);
+        contratoDoAgendamentoConsulta.bloqueioParaEdicao(id).ifPresent(bloqueio -> {
+            throw new RegraDeNegocioException(bloqueio.codigo(), bloqueio.mensagem());
+        });
         PacoteResumo pacote = obterPacote(request.pacoteId());
         Instant agora = Instant.now();
 

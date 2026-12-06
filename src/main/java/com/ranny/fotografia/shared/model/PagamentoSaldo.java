@@ -116,11 +116,22 @@ public class PagamentoSaldo {
 
     /** Atualiza o valor previsto sem alterar o estado de recebimento. */
     public void redefinirValor(BigDecimal valor) {
+        BigDecimal anterior = this.valor;
         this.valor = valor;
         if (status == null) {
             this.status = valor != null && valor.signum() > 0
                     ? PagamentoStatus.PENDENTE
                     : PagamentoStatus.ISENTO;
+            return;
+        }
+        // Saldo que estava isento por ser zero passa a pendente quando a nova
+        // proposta cria um valor a receber. Isencoes com valor positivo
+        // (cortesia manual) continuam preservadas.
+        if (status == PagamentoStatus.ISENTO
+                && (anterior == null || anterior.signum() <= 0)
+                && valor != null
+                && valor.signum() > 0) {
+            this.status = PagamentoStatus.PENDENTE;
         }
     }
 
