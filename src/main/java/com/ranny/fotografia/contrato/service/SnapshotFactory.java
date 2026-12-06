@@ -51,6 +51,12 @@ public class SnapshotFactory {
      */
     public ContratoSnapshot montar(ContratoSnapshot informado, String clienteId,
                                    String agendamentoId, String pacoteId, int modeloVersao) {
+        return montar(informado, clienteId, agendamentoId, pacoteId, modeloVersao, null);
+    }
+
+    public ContratoSnapshot montar(ContratoSnapshot informado, String clienteId,
+                                   String agendamentoId, String pacoteId, int modeloVersao,
+                                   java.math.BigDecimal valorAcordado) {
         if (informado != null) {
             return informado;
         }
@@ -79,10 +85,12 @@ public class SnapshotFactory {
                 .orElseThrow(() -> new RecursoNaoEncontradoException("Pacote", pacoteResolvido));
 
         EstudioConfig estudio = estudioService.obter();
+        boolean mesmoPacoteDoAgendamento = agendamento != null
+                && pacoteResolvido.equals(agendamento.pacoteId());
         return new ContratoSnapshot(
                 montarCliente(cliente, agendamento),
-                montarPacote(pacote, agendamento, agora),
-                montarAgendamento(agendamento),
+                montarPacote(pacote, mesmoPacoteDoAgendamento ? agendamento : null, agora),
+                montarAgendamento(agendamento, valorAcordado),
                 montarEstudio(estudio),
                 montarDeslocamento(agendamento),
                 modeloVersao);
@@ -178,7 +186,8 @@ public class SnapshotFactory {
         return new ContratoSnapshot.DeslocamentoSnapshot(valor, repassado, cobrado, absorvido);
     }
 
-    private static ContratoSnapshot.AgendamentoSnapshot montarAgendamento(ResumoAgendamento agendamento) {
+    private static ContratoSnapshot.AgendamentoSnapshot montarAgendamento(
+            ResumoAgendamento agendamento, java.math.BigDecimal valorAcordado) {
         if (agendamento == null) {
             return null;
         }
@@ -186,7 +195,7 @@ public class SnapshotFactory {
                 agendamento.dataHoraInicio(),
                 agendamento.dataHoraFim(),
                 agendamento.local(),
-                agendamento.valorAcordado());
+                valorAcordado == null ? agendamento.valorAcordado() : valorAcordado);
     }
 
     private static ContratoSnapshot.EstudioSnapshot montarEstudio(EstudioConfig estudio) {

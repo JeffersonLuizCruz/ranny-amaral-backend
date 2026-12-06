@@ -128,6 +128,16 @@ public class PagamentoSaldo {
         this.observacoes = observacoes;
     }
 
+    /** Copia defensiva para o agendamento espelhar o saldo do contrato. */
+    public PagamentoSaldo copiar() {
+        PagamentoSaldo copia = new PagamentoSaldo(valor, status);
+        copia.formaPagamento = formaPagamento;
+        copia.recebidoEm = recebidoEm;
+        copia.recebidoPor = recebidoPor;
+        copia.observacoes = observacoes;
+        return copia;
+    }
+
     public boolean estaQuitado() {
         return status != null && status.estaQuitado();
     }

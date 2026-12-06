@@ -260,9 +260,11 @@ public class Contrato {
     // ------------------------------------------------------------------
 
     public void registrarLink(SolicitacaoAceite solicitacao) {
-        if (statusAceite == StatusAceite.ACEITO || statusAceite == StatusAceite.CANCELADO) {
+        if (statusAceite == StatusAceite.ACEITO
+                || statusAceite == StatusAceite.CANCELADO
+                || statusAceite == StatusAceite.SUBSTITUIDO) {
             throw new RegraDeNegocioException("CONTRATO_NAO_RECEBE_LINK",
-                    "Contratos aceitos ou cancelados nao podem gerar novos links de aceite.");
+                    "Contratos aceitos, cancelados ou substituidos nao podem gerar novos links de aceite.");
         }
         this.statusAceite = StatusAceite.PENDENTE;
         this.solicitacaoAtualId = solicitacao.getId();
@@ -352,9 +354,9 @@ public class Contrato {
     }
 
     public void cancelar() {
-        if (statusAceite == StatusAceite.ACEITO) {
+        if (statusAceite == StatusAceite.ACEITO || statusAceite == StatusAceite.SUBSTITUIDO) {
             throw new RegraDeNegocioException("CONTRATO_ACEITO",
-                    "Contrato ja aceito pelo cliente nao pode ser cancelado por esta operacao.");
+                    "Contrato aceito ou substituido nao pode ser cancelado por esta operacao.");
         }
         this.statusAceite = StatusAceite.CANCELADO;
         pagamento.cancelar();
@@ -378,6 +380,10 @@ public class Contrato {
         if (statusAceite == StatusAceite.ACEITO) {
             throw new RegraDeNegocioException("CONTRATO_ACEITO",
                     "Contrato ja aceito nao pode ter o envio cancelado. Use a substituicao de contrato.");
+        }
+        if (statusAceite == StatusAceite.SUBSTITUIDO) {
+            throw new RegraDeNegocioException("CONTRATO_SUBSTITUIDO",
+                    "Contrato substituido nao pode ter o envio cancelado.");
         }
         if ((pagamento != null && pagamento.estaQuitado())
                 || (pagamentoFinal != null && pagamentoFinal.estaQuitado())) {
@@ -421,6 +427,98 @@ public class Contrato {
     /** Remove o vinculo com o agendamento preservando o contrato no historico. */
     public void desvincularAgendamento() {
         this.agendamentoId = null;
+        auditoria.marcarAtualizacao();
+    }
+
+    /**
+     * Encerra um contrato aceito porque ele foi substituido por outro.
+     *
+     * <p>O contrato antigo permanece intacto para auditoria; o novo contrato
+     * recebe o credito dos valores ja pagos.
+     */
+    public void substituir(String novoContratoId, String novoNumero, String motivo,
+                           String por, Instant quando) {
+        if (statusAceite != StatusAceite.ACEITO) {
+            throw new RegraDeNegocioException("CONTRATO_NAO_SUBSTITUIVEL",
+                    "Somente contratos aceitos podem ser substituidos.");
+        }
+        if (novoContratoId == null || novoContratoId.isBlank()) {
+            throw new RegraDeNegocioException("CONTRATO_SUBSTITUTO_OBRIGATORIO",
+                    "Informe o novo contrato da substituicao.");
+        }
+        if (motivo == null || motivo.isBlank()) {
+            throw new RegraDeNegocioException("MOTIVO_SUBSTITUICAO_OBRIGATORIO",
+                    "Informe o motivo da substituicao do contrato.");
+        }
+        String motivoNormalizado = motivo.trim();
+        if (motivoNormalizado.length() > 1000) {
+            throw new RegraDeNegocioException("MOTIVO_SUBSTITUICAO_LONGO",
+                    "O motivo da substituicao deve ter no maximo 1000 caracteres.");
+        }
+
+        Instant momento = quando == null ? Instant.now() : quando;
+        this.statusAceite = StatusAceite.SUBSTITUIDO;
+        this.substituidoPorId = novoContratoId;
+        this.motivoEncerramento = motivoNormalizado;
+        this.encerradoEm = momento;
+        this.encerradoPor = por == null || por.isBlank() ? "Equipe do estudio" : por.trim();
+        this.solicitacaoAtualId = null;
+        this.dataValidade = null;
+        adicionarHistorico(ContratoEventoTipo.CONTRATO_SUBSTITUIDO,
+                "Contrato substituido por %s: %s".formatted(
+                        novoNumero == null ? novoContratoId : novoNumero,
+                        motivoNormalizado),
+                momento);
+        auditoria.marcarAtualizacao();
+    }
+
+    /**
+     * Aplica no novo contrato o valor ja pago no contrato anterior.
+     *
+     * <p>O valor pago vira a entrada do novo contrato. Se cobrir o total, o
+     * saldo fica isento; se houver excedente, ele fica registrado no historico
+     * para reembolso ou credito manual.
+     */
+    public void transferirCredito(BigDecimal valorPago, String contratoAnteriorNumero,
+                                 Instant quando, String por) {
+        BigDecimal total = CalculadoraPagamento.normalizar(valorTotal);
+        BigDecimal credito = CalculadoraPagamento.normalizar(valorPago);
+        BigDecimal aplicado = credito.min(total);
+        BigDecimal excedente = credito.subtract(aplicado).max(BigDecimal.ZERO);
+        Instant momento = quando == null ? Instant.now() : quando;
+        String responsavel = por == null || por.isBlank() ? "Substituicao de contrato" : por.trim();
+
+        if (aplicado.signum() > 0) {
+            this.valorEntrada = aplicado;
+            this.percentualEntrada = CalculadoraPagamento.percentualEntrada(total, aplicado);
+            this.saldoRestante = CalculadoraPagamento.saldoRestante(total, aplicado);
+
+            PagamentoEntrada entrada = PagamentoEntrada.confirmada(
+                    aplicado, this.percentualEntrada, momento, responsavel);
+            entrada.observar("Credito transferido do contrato " + contratoAnteriorNumero + ".");
+            this.pagamento = entrada;
+            this.statusPagamento = entrada.getStatus();
+
+            if (pagamentoFinal == null) {
+                pagamentoFinal = PagamentoSaldo.pendente(saldoRestante);
+            } else {
+                pagamentoFinal.redefinirValor(saldoRestante);
+            }
+            if (saldoRestante.signum() <= 0) {
+                pagamentoFinal.isentar();
+            }
+            this.statusPagamentoFinal = pagamentoFinal.getStatus();
+        }
+
+        String detalhe = "Substitui o contrato %s.".formatted(contratoAnteriorNumero);
+        if (aplicado.signum() > 0) {
+            detalhe += " Credito transferido de R$ %s.".formatted(aplicado.toPlainString());
+        }
+        if (excedente.signum() > 0) {
+            detalhe += " Excedente de R$ %s para reembolso ou credito."
+                    .formatted(excedente.toPlainString());
+        }
+        adicionarHistorico(ContratoEventoTipo.CONTRATO_SUBSTITUIDO, detalhe, momento);
         auditoria.marcarAtualizacao();
     }
 

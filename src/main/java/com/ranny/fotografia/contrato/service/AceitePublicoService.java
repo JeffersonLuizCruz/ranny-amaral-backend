@@ -114,6 +114,9 @@ public class AceitePublicoService {
         if (contrato.getStatusAceite() == StatusAceite.ACEITO) {
             throw new ConflitoException("CONTRATO_JA_ACEITO", "Este contrato ja foi aceito.");
         }
+        if (contrato.getStatusAceite() == StatusAceite.SUBSTITUIDO) {
+            throw new ConflitoException("CONTRATO_SUBSTITUIDO", "Este contrato foi substituido.");
+        }
 
         ClienteResumo cliente = clienteConsulta.obterOuCriar(new ContatoCliente(
                 request.nomeCompleto().trim(),
@@ -213,6 +216,9 @@ public class AceitePublicoService {
         validarDisponibilidade(contexto.solicitacao());
         if (contexto.contrato().getStatusAceite() == StatusAceite.CANCELADO) {
             throw new RecursoExpiradoException("CONTRATO_CANCELADO", "Este contrato foi cancelado.");
+        }
+        if (contexto.contrato().getStatusAceite() == StatusAceite.SUBSTITUIDO) {
+            throw new RecursoExpiradoException("CONTRATO_SUBSTITUIDO", "Este contrato foi substituido.");
         }
         return contexto;
     }

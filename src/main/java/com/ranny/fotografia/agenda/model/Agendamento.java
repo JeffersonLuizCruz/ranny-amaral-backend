@@ -267,6 +267,48 @@ public class Agendamento {
     }
 
     /**
+     * Aplica a substituicao de contrato no mesmo agendamento.
+     *
+     * <p>Mantem o id do ensaio e a galeria; troca pacote, valores, condicoes
+     * congeladas e pagamentos espelhados do novo contrato.
+     */
+    public void substituirContrato(String novoContratoId, String pacoteId,
+                                   BigDecimal valorAcordado, BigDecimal valorEntrada,
+                                   BigDecimal percentualEntrada,
+                                   PagamentoEntrada pagamentoEntrada,
+                                   PagamentoSaldo pagamentoFinal,
+                                   CondicoesPacote condicoes) {
+        if (status == StatusAgendamento.REALIZADO || status == StatusAgendamento.CANCELADO) {
+            throw new RegraDeNegocioException("AGENDAMENTO_NAO_SUBSTITUIVEL",
+                    "O agendamento nao esta em um estado que permita substituicao de contrato.");
+        }
+        if (novoContratoId == null || novoContratoId.isBlank()) {
+            throw new RegraDeNegocioException("CONTRATO_SUBSTITUTO_OBRIGATORIO",
+                    "Informe o novo contrato da substituicao.");
+        }
+        if (condicoes == null) {
+            throw new RegraDeNegocioException("CONDICOES_AUSENTES",
+                    "As condicoes comerciais do pacote sao obrigatorias.");
+        }
+        if (valorAcordado == null || valorAcordado.signum() < 0) {
+            throw new RegraDeNegocioException("VALOR_INVALIDO",
+                    "O valor acordado nao pode ser negativo.");
+        }
+
+        this.contratoId = novoContratoId;
+        this.pacoteId = pacoteId;
+        this.condicoesPacote = condicoes;
+        this.valorAcordado = CalculadoraPagamento.normalizar(valorAcordado);
+        this.valorEntrada = CalculadoraPagamento.normalizar(valorEntrada);
+        this.percentualEntrada = CalculadoraPagamento.normalizar(percentualEntrada);
+        this.saldoRestante = CalculadoraPagamento.saldoRestante(this.valorAcordado, this.valorEntrada);
+        this.pagamentoEntrada = pagamentoEntrada;
+        this.pagamentoFinal = pagamentoFinal;
+        this.status = StatusAgendamento.RESERVADO;
+        auditoria.marcarAtualizacao();
+    }
+
+    /**
      * Liga a reserva ao cliente cadastrado depois, no aceite do contrato.
      * Nao sobrescreve um cliente que ja estava vinculado.
      */

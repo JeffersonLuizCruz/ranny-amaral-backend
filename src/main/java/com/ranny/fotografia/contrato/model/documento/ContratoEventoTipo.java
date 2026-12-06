@@ -21,6 +21,7 @@ public enum ContratoEventoTipo {
     LINK_CANCELADO("link_cancelado"),
     CONTRATO_CANCELADO("contrato_cancelado"),
     CONTRATO_ENVIO_CANCELADO("contrato_envio_cancelado"),
+    CONTRATO_SUBSTITUIDO("contrato_substituido"),
     REABERTO("reaberto"),
     PDF_GERADO("pdf_gerado"),
     DUPLICADO("duplicado");

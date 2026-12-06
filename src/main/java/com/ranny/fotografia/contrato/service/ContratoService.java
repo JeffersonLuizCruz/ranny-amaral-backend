@@ -1,5 +1,6 @@
 package com.ranny.fotografia.contrato.service;
 
+import com.ranny.fotografia.agenda.AgendaComando;
 import com.ranny.fotografia.agenda.AgendamentoConsulta;
 import com.ranny.fotografia.arquivo.ArquivoFinalidade;
 import com.ranny.fotografia.arquivo.ArquivoUpload;
@@ -10,6 +11,7 @@ import com.ranny.fotografia.contrato.api.ComprovanteDownloadResponse;
 import com.ranny.fotografia.contrato.api.LinkAceiteRequest;
 import com.ranny.fotografia.contrato.api.PagamentoContratoRequests;
 import com.ranny.fotografia.contrato.api.SolicitacaoAceiteResponse;
+import com.ranny.fotografia.contrato.api.SubstituicaoContratoRequest;
 import com.ranny.fotografia.contrato.model.Contrato;
 import com.ranny.fotografia.contrato.model.DadosContrato;
 import com.ranny.fotografia.contrato.model.ModeloContrato;
@@ -76,6 +78,7 @@ public class ContratoService implements ContratoConsulta {
     private final ContratoNumerador numerador;
     private final PacoteConsulta pacoteConsulta;
     private final AgendamentoConsulta agendamentoConsulta;
+    private final AgendaComando agendaComando;
     private final ApplicationEventPublisher eventos;
     private final ArquivoUpload arquivoUpload;
 
@@ -88,6 +91,7 @@ public class ContratoService implements ContratoConsulta {
                            ContratoNumerador numerador,
                            PacoteConsulta pacoteConsulta,
                            AgendamentoConsulta agendamentoConsulta,
+                           AgendaComando agendaComando,
                            ApplicationEventPublisher eventos,
                            ArquivoUpload arquivoUpload) {
         this.contratoRepository = contratoRepository;
@@ -99,6 +103,7 @@ public class ContratoService implements ContratoConsulta {
         this.numerador = numerador;
         this.pacoteConsulta = pacoteConsulta;
         this.agendamentoConsulta = agendamentoConsulta;
+        this.agendaComando = agendaComando;
         this.eventos = eventos;
         this.arquivoUpload = arquivoUpload;
     }
@@ -178,6 +183,10 @@ public class ContratoService implements ContratoConsulta {
     @Transactional
     public ContratoResponse duplicar(String id) {
         Contrato original = obter(id);
+        if (original.getStatusAceite() == StatusAceite.SUBSTITUIDO) {
+            throw new RegraDeNegocioException("CONTRATO_SUBSTITUIDO",
+                    "Contrato substituido nao pode ser duplicado; use o contrato atual.");
+        }
         Contrato duplicado = original.duplicar(numerador.proximoNumero(anoAtual()));
         contratoRepository.save(duplicado);
         publicar(duplicado);
@@ -275,6 +284,103 @@ public class ContratoService implements ContratoConsulta {
             eventos.publishEvent(new ContratoDesvinculadoEvent(contrato.getId(), agendamentoId));
         }
         return ContratoResponse.de(contrato);
+    }
+
+    /**
+     * Substitui um contrato aceito por outro, no mesmo agendamento.
+     *
+     * <p>O contrato antigo vira {@code SUBSTITUIDO} e permanece no historico.
+     * O valor ja pago no contrato antigo e transferido para o novo como entrada;
+     * o saldo restante e recalculado sobre o novo total.
+     */
+    @Transactional
+    public ContratoResponse substituir(String id, SubstituicaoContratoRequest request, String por) {
+        Contrato antigo = obter(id);
+        if (antigo.getStatusAceite() != StatusAceite.ACEITO) {
+            throw new RegraDeNegocioException("CONTRATO_NAO_SUBSTITUIVEL",
+                    "Somente contratos aceitos podem ser substituidos.");
+        }
+
+        ContratoRequest novo = request.novoContrato();
+        if (novo == null || novo.pacoteId() == null || novo.pacoteId().isBlank()) {
+            throw new RegraDeNegocioException("PACOTE_OBRIGATORIO",
+                    "Informe o pacote do novo contrato.");
+        }
+
+        String agendamentoId = antigo.getAgendamentoId();
+        if (agendamentoId == null || agendamentoId.isBlank()) {
+            throw new RegraDeNegocioException("AGENDAMENTO_OBRIGATORIO",
+                    "O contrato precisa estar vinculado a um agendamento para ser substituido.");
+        }
+
+        var agendamento = agendamentoConsulta.buscar(agendamentoId)
+                .orElseThrow(() -> new RecursoNaoEncontradoException("Agendamento", agendamentoId));
+        if (agendamento.realizado() || agendamento.cancelado()) {
+            throw new RegraDeNegocioException("AGENDAMENTO_NAO_SUBSTITUIVEL",
+                    "O agendamento nao esta em um estado que permita substituicao de contrato.");
+        }
+
+        Instant agora = Instant.now();
+        BigDecimal total = novo.valorTotal() != null
+                ? CalculadoraPagamento.normalizar(novo.valorTotal())
+                : pacoteConsulta.buscar(novo.pacoteId())
+                        .map(pacote -> pacote.valorEfetivo(agora))
+                        .orElseThrow(() -> new RegraDeNegocioException("VALOR_TOTAL_OBRIGATORIO",
+                                "Informe o valor total do novo contrato."));
+
+        BigDecimal valorPago = valorPago(antigo);
+        BigDecimal entrada;
+        if (valorPago.signum() > 0) {
+            entrada = valorPago.min(total);
+        } else if (novo.valorEntrada() != null) {
+            entrada = CalculadoraPagamento.normalizar(novo.valorEntrada()).min(total);
+        } else {
+            BigDecimal percentual = novo.percentualEntrada() != null
+                    ? CalculadoraPagamento.normalizar(novo.percentualEntrada())
+                    : estudioService.obter().getPercentualEntradaPadrao();
+            entrada = CalculadoraPagamento.valorEntrada(total, percentual);
+        }
+        BigDecimal percentual = CalculadoraPagamento.percentualEntrada(total, entrada);
+
+        ContratoRequest ajustado = new ContratoRequest(
+                antigo.getClienteId() != null ? antigo.getClienteId() : novo.clienteId(),
+                agendamentoId,
+                novo.pacoteId(),
+                novo.modeloId(),
+                novo.titulo(),
+                novo.clausulas(),
+                novo.snapshot(),
+                total,
+                entrada,
+                percentual,
+                novo.formaPagamento(),
+                novo.condicoesPagamento(),
+                novo.dataValidade(),
+                novo.observacoes());
+
+        Contrato novoContrato = Contrato.criar(
+                montarDados(ajustado, numerador.proximoNumero(anoAtual()), null));
+        novoContrato.transferirCredito(valorPago, antigo.getNumero(), agora, por);
+        contratoRepository.save(novoContrato);
+
+        antigo.substituir(novoContrato.getId(), novoContrato.getNumero(),
+                request.motivo(), por, agora);
+        antigo.desvincularAgendamento();
+        cancelarLinksAbertos(antigo.getId());
+
+        agendaComando.aplicarSubstituicao(new AgendaComando.SubstituicaoContrato(
+                agendamentoId,
+                antigo.getId(),
+                novoContrato.getId(),
+                novoContrato.getPacoteId(),
+                novoContrato.getValorTotal(),
+                novoContrato.getValorEntrada(),
+                novoContrato.getPercentualEntrada(),
+                novoContrato.getPagamento().copiar(),
+                novoContrato.getPagamentoFinal().copiar(),
+                condicoesDoSnapshot(novoContrato)));
+
+        return ContratoResponse.de(novoContrato);
     }
 
     // ------------------------------------------------------------------
@@ -375,12 +481,13 @@ public class ContratoService implements ContratoConsulta {
                         .map(agendamento -> agendamento.pacoteId())
                         .orElse(null);
 
-        ContratoSnapshot snapshot = snapshotFactory.montar(
-                request.snapshot(), clienteId, request.agendamentoId(), pacoteId, modelo.getVersao());
-
         BigDecimal valorTotal = request.valorTotal() != null
                 ? CalculadoraPagamento.normalizar(request.valorTotal())
                 : resolverValorTotal(request.agendamentoId(), pacoteId, agora);
+
+        ContratoSnapshot snapshot = snapshotFactory.montar(
+                request.snapshot(), clienteId, request.agendamentoId(), pacoteId,
+                modelo.getVersao(), valorTotal);
         if (snapshot.deslocamento() != null && snapshot.deslocamento().repassado()
                 && snapshot.deslocamento().valor() != null
                 && valorTotal.compareTo(snapshot.deslocamento().valor()) < 0) {
@@ -505,6 +612,44 @@ public class ContratoService implements ContratoConsulta {
                 contrato.getSaldoRestante(),
                 contrato.getStatusPagamento(),
                 contrato.getStatusPagamentoFinal());
+    }
+
+    private static BigDecimal valorPago(Contrato contrato) {
+        BigDecimal total = BigDecimal.ZERO;
+        if (contrato.getPagamento() != null
+                && contrato.getPagamento().getStatus() == PagamentoStatus.CONFIRMADO) {
+            total = total.add(nuloParaZero(contrato.getPagamento().getValor()));
+        }
+        if (contrato.getPagamentoFinal() != null
+                && contrato.getPagamentoFinal().getStatus() == PagamentoStatus.CONFIRMADO) {
+            total = total.add(nuloParaZero(contrato.getPagamentoFinal().getValor()));
+        }
+        return CalculadoraPagamento.normalizar(total);
+    }
+
+    private AgendaComando.CondicoesResumo condicoesDoSnapshot(Contrato contrato) {
+        var pacoteSnapshot = contrato.getSnapshot() == null ? null : contrato.getSnapshot().pacote();
+        if (pacoteSnapshot == null) {
+            throw new RegraDeNegocioException("CONDICOES_AUSENTES",
+                    "O novo contrato nao possui o snapshot do pacote.");
+        }
+        var pacoteAtual = pacoteConsulta.buscar(contrato.getPacoteId())
+                .orElseThrow(() -> new RecursoNaoEncontradoException(
+                        "Pacote", contrato.getPacoteId()));
+        var promocao = pacoteSnapshot.promocaoAplicada();
+        return new AgendaComando.CondicoesResumo(
+                pacoteSnapshot.quantidadeFotosInclusas(),
+                pacoteAtual.quantidadeFotosProntasInclusas(),
+                pacoteSnapshot.quantidadeVideosInclusos(),
+                pacoteSnapshot.valorFotoExtra(),
+                pacoteSnapshot.valor(),
+                pacoteSnapshot.faixasFotoExtra(),
+                promocao == null ? null : promocao.valorPromocional(),
+                promocao == null ? null : promocao.rotulo());
+    }
+
+    private static BigDecimal nuloParaZero(BigDecimal valor) {
+        return valor == null ? BigDecimal.ZERO : valor;
     }
 
     private void validarSaldoFinal(Contrato contrato) {

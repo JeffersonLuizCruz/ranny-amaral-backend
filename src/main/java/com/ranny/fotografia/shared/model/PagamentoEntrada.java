@@ -174,6 +174,18 @@ public class PagamentoEntrada {
         this.observacoes = observacoes;
     }
 
+    /** Copia defensiva para o agendamento espelhar o pagamento do contrato. */
+    public PagamentoEntrada copiar() {
+        PagamentoEntrada copia = new PagamentoEntrada(valor, percentual, status);
+        copia.comprovante = comprovante;
+        copia.arquivoId = arquivoId;
+        copia.rejeicao = rejeicao;
+        copia.confirmadoEm = confirmadoEm;
+        copia.confirmadoPor = confirmadoPor;
+        copia.observacoes = observacoes;
+        return copia;
+    }
+
     public boolean estaQuitado() {
         return status != null && status.estaQuitado();
     }

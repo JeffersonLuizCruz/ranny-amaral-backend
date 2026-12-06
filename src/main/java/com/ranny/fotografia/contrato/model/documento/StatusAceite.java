@@ -9,7 +9,8 @@ public enum StatusAceite {
     PENDENTE("pendente"),
     ACEITO("aceito"),
     EXPIRADO("expirado"),
-    CANCELADO("cancelado");
+    CANCELADO("cancelado"),
+    SUBSTITUIDO("substituido");
 
     private final String valor;
 

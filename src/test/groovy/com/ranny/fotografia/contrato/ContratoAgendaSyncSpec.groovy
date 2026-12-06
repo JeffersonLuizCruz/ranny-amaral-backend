@@ -4,6 +4,7 @@ import com.ranny.fotografia.agenda.model.StatusAgendamento
 import com.ranny.fotografia.agenda.repository.AgendamentoRepository
 import com.ranny.fotografia.cliente.repository.ClienteRepository
 import com.ranny.fotografia.contrato.repository.ContratoRepository
+import com.ranny.fotografia.contrato.model.documento.StatusAceite
 import com.ranny.fotografia.contrato.model.documento.StatusSolicitacaoAceite
 import com.ranny.fotografia.contrato.repository.EstudioConfigRepository
 import com.ranny.fotografia.contrato.repository.ModeloContratoRepository
@@ -407,5 +408,198 @@ class ContratoAgendaSyncSpec extends Specification {
             def atual = agendamentoRepository.findById(agendamento.id).get()
             atual.contratoId == null && atual.status == StatusAgendamento.RESERVADO
         }
+    }
+
+    def "substitui contrato aceito transferindo o valor pago para o novo contrato"() {
+        given:
+        def modelo = Cenario.modelo(modeloRepository)
+        def cliente = Cenario.cliente(clienteRepository)
+        def pacoteAntigo = Cenario.pacote(pacoteRepository, "Antigo", new BigDecimal("1000.00"))
+        def pacoteNovo = Cenario.pacote(pacoteRepository, "Novo", new BigDecimal("1500.00"))
+        def agendamento = Cenario.agendamento(agendamentoRepository, cliente, pacoteAntigo)
+
+        def contrato = JsonCorpo.mapa(mockMvc.perform(post("/api/v1/contratos")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        modeloId         : modelo.id,
+                        clienteId        : cliente.id,
+                        agendamentoId    : agendamento.id,
+                        pacoteId         : pacoteAntigo.id,
+                        valorTotal       : 1000.00,
+                        percentualEntrada: 30.00
+                ])))
+                .andExpect(status().isCreated())
+                .andReturn())
+
+        def link = JsonCorpo.mapa(mockMvc.perform(post("/api/v1/contratos/${contrato.id}/links-aceite")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"))
+                .andExpect(status().isOk())
+                .andReturn())
+
+        mockMvc.perform(post("/api/v1/public/contratos/${link.token}/aceite")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        nomeCompleto : cliente.nome,
+                        tipoDocumento: "cpf",
+                        documento    : "123.456.789-00",
+                        cidade       : "São Paulo",
+                        whatsapp     : cliente.whatsapp
+                ])))
+                .andExpect(status().isOk())
+
+        mockMvc.perform(post("/api/v1/contratos/${contrato.id}/pagamento/confirmar")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([confirmadoPor: "Equipe do estudio"])))
+                .andExpect(status().isOk())
+
+        aguardar { agendamentoRepository.findById(agendamento.id).get().status == StatusAgendamento.CONFIRMADO }
+
+        when:
+        def resultado = mockMvc.perform(post("/api/v1/contratos/${contrato.id}/substituir")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        motivo      : "Cliente trocou para o pacote novo",
+                        novoContrato: [
+                                modeloId         : modelo.id,
+                                clienteId        : cliente.id,
+                                agendamentoId    : agendamento.id,
+                                pacoteId         : pacoteNovo.id,
+                                valorTotal       : 1500.00,
+                                percentualEntrada: 30.00
+                        ]
+                ])))
+                .andExpect(status().isOk())
+                .andReturn()
+
+        then:
+        def novo = JsonCorpo.mapa(resultado)
+        novo.id
+        novo.statusAceite == "rascunho"
+        novo.agendamentoId == agendamento.id
+        novo.valorTotal == 1500.0d
+        novo.valorEntrada == 300.0d
+        novo.saldoRestante == 1200.0d
+        novo.pagamento.status == "confirmado"
+        novo.pagamentoFinal.status == "pendente"
+        novo.snapshot.pacote.nome == "Novo"
+        novo.snapshot.agendamento.valorAcordado == 1500.0d
+
+        and:
+        def antigoPersistido = contratoRepository.findById(contrato.id).get()
+        antigoPersistido.statusAceite == StatusAceite.SUBSTITUIDO
+        antigoPersistido.substituidoPorId == novo.id
+
+        and:
+        aguardar {
+            def atual = agendamentoRepository.findById(agendamento.id).get()
+            atual.contratoId == novo.id
+                    && atual.pacoteId == pacoteNovo.id
+                    && atual.valorAcordado == new BigDecimal("1500.00")
+                    && atual.valorEntrada == new BigDecimal("300.00")
+                    && atual.saldoRestante == new BigDecimal("1200.00")
+                    && atual.status == StatusAgendamento.RESERVADO
+        }
+    }
+
+    def "nao substitui contrato que ainda nao foi aceito"() {
+        given:
+        def modelo = Cenario.modelo(modeloRepository)
+        def cliente = Cenario.cliente(clienteRepository)
+        def pacote = Cenario.pacote(pacoteRepository)
+        def agendamento = Cenario.agendamento(agendamentoRepository, cliente, pacote)
+
+        def contrato = JsonCorpo.mapa(mockMvc.perform(post("/api/v1/contratos")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        modeloId         : modelo.id,
+                        clienteId        : cliente.id,
+                        agendamentoId    : agendamento.id,
+                        pacoteId         : pacote.id,
+                        valorTotal       : 1000.00,
+                        percentualEntrada: 30.00
+                ])))
+                .andExpect(status().isCreated())
+                .andReturn())
+
+        when:
+        def resultado = mockMvc.perform(post("/api/v1/contratos/${contrato.id}/substituir")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        motivo      : "Erro operacional",
+                        novoContrato: [
+                                modeloId         : modelo.id,
+                                clienteId        : cliente.id,
+                                agendamentoId    : agendamento.id,
+                                pacoteId         : pacote.id,
+                                valorTotal       : 1000.00,
+                                percentualEntrada: 30.00
+                        ]
+                ])))
+                .andReturn()
+
+        then:
+        resultado.response.status == 422
+        JsonCorpo.mapa(resultado).codigo == "CONTRATO_NAO_SUBSTITUIVEL"
+    }
+
+    def "nao substitui contrato de agendamento realizado"() {
+        given:
+        def modelo = Cenario.modelo(modeloRepository)
+        def cliente = Cenario.cliente(clienteRepository)
+        def pacote = Cenario.pacote(pacoteRepository)
+        def agendamento = Cenario.agendamento(
+                agendamentoRepository, cliente, pacote,
+                Cenario.amanhaAsDez(), StatusAgendamento.REALIZADO)
+
+        def contrato = JsonCorpo.mapa(mockMvc.perform(post("/api/v1/contratos")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        modeloId         : modelo.id,
+                        clienteId        : cliente.id,
+                        agendamentoId    : agendamento.id,
+                        pacoteId         : pacote.id,
+                        valorTotal       : 1000.00,
+                        percentualEntrada: 30.00
+                ])))
+                .andExpect(status().isCreated())
+                .andReturn())
+
+        def link = JsonCorpo.mapa(mockMvc.perform(post("/api/v1/contratos/${contrato.id}/links-aceite")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"))
+                .andExpect(status().isOk())
+                .andReturn())
+
+        mockMvc.perform(post("/api/v1/public/contratos/${link.token}/aceite")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        nomeCompleto : cliente.nome,
+                        tipoDocumento: "cpf",
+                        documento    : "123.456.789-00",
+                        cidade       : "São Paulo",
+                        whatsapp     : cliente.whatsapp
+                ])))
+                .andExpect(status().isOk())
+
+        when:
+        def resultado = mockMvc.perform(post("/api/v1/contratos/${contrato.id}/substituir")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        motivo      : "Troca de pacote",
+                        novoContrato: [
+                                modeloId         : modelo.id,
+                                clienteId        : cliente.id,
+                                agendamentoId    : agendamento.id,
+                                pacoteId         : pacote.id,
+                                valorTotal       : 1000.00,
+                                percentualEntrada: 30.00
+                        ]
+                ])))
+                .andReturn()
+
+        then:
+        resultado.response.status == 422
+        JsonCorpo.mapa(resultado).codigo == "AGENDAMENTO_NAO_SUBSTITUIVEL"
     }
 }

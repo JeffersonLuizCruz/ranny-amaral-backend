@@ -1,0 +1,50 @@
+package com.ranny.fotografia.agenda;
+
+import com.ranny.fotografia.shared.model.FaixaFotoExtraSnapshot;
+import com.ranny.fotografia.shared.model.PagamentoEntrada;
+import com.ranny.fotografia.shared.model.PagamentoSaldo;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+/**
+ * Porta publica de comandos da agenda.
+ *
+ * <p>Diferente de {@link AgendamentoConsulta}, este contrato altera o
+ * agendamento. Ele existe para a substituicao de contrato, que precisa manter o
+ * mesmo ensaio (galeria, historico e id) mas trocar pacote, valores e contrato
+ * em uma unica transacao.
+ */
+public interface AgendaComando {
+
+    void aplicarSubstituicao(SubstituicaoContrato comando);
+
+    record SubstituicaoContrato(
+            String agendamentoId,
+            String contratoAnteriorId,
+            String novoContratoId,
+            String pacoteId,
+            BigDecimal valorAcordado,
+            BigDecimal valorEntrada,
+            BigDecimal percentualEntrada,
+            PagamentoEntrada pagamentoEntrada,
+            PagamentoSaldo pagamentoFinal,
+            CondicoesResumo condicoes
+    ) {
+    }
+
+    record CondicoesResumo(
+            int fotosInclusas,
+            int fotosProntasInclusas,
+            int videosInclusos,
+            BigDecimal valorFotoExtra,
+            BigDecimal valorTabela,
+            List<FaixaFotoExtraSnapshot> faixasFotoExtra,
+            BigDecimal promocaoValor,
+            String promocaoRotulo
+    ) {
+        public CondicoesResumo {
+            faixasFotoExtra = faixasFotoExtra == null ? List.of() : List.copyOf(faixasFotoExtra);
+        }
+    }
+}
