@@ -53,7 +53,11 @@ public record ContratoResponse(
         boolean saldoQuitado,
         boolean quitado,
         BigDecimal valorRecebido,
-        BigDecimal valorPendente
+        BigDecimal valorPendente,
+        String motivoEncerramento,
+        Instant encerradoEm,
+        String encerradoPor,
+        String substituidoPorId
 ) {
 
     public static ContratoResponse de(Contrato contrato) {
@@ -97,7 +101,11 @@ public record ContratoResponse(
                 resumo.saldoQuitado(),
                 resumo.quitado(),
                 resumo.valorRecebido(),
-                resumo.valorPendente()
+                resumo.valorPendente(),
+                contrato.getMotivoEncerramento(),
+                contrato.getEncerradoEm(),
+                contrato.getEncerradoPor(),
+                contrato.getSubstituidoPorId()
         );
     }
 

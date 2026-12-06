@@ -10,6 +10,7 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -125,6 +126,14 @@ public class ContratoController {
         return contratoService.cancelar(id);
     }
 
+    @PostMapping("/{id}/cancelar-envio")
+    @Operation(summary = "Cancela o envio de um contrato nao assinado e desvincula o agendamento")
+    public ContratoResponse cancelarEnvio(@PathVariable String id,
+                                          @Valid @RequestBody CancelamentoEnvioRequest request,
+                                          Authentication authentication) {
+        return contratoService.cancelarEnvio(id, request.motivo(), ator(authentication));
+    }
+
     @GetMapping("/{id}/pagamento/comprovante/url")
     @Operation(summary = "Gera URL temporaria para o staff visualizar o comprovante")
     public ComprovanteDownloadResponse urlComprovante(@PathVariable String id) {
@@ -171,5 +180,10 @@ public class ContratoController {
     @Operation(summary = "Reabre o saldo final para novo recebimento")
     public ContratoResponse reabrirPagamentoFinal(@PathVariable String id) {
         return contratoService.reabrirPagamentoFinal(id);
+    }
+
+    private static String ator(Authentication authentication) {
+        return authentication == null || authentication.getName() == null
+                ? "Equipe do estudio" : authentication.getName();
     }
 }

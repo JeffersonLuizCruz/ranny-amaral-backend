@@ -658,4 +658,40 @@ class AgendaControllerSpec extends Specification {
         mockMvc.perform(delete("/api/v1/agenda/${agendamento.id}")).andExpect(status().isNoContent())
         agendamentoRepository.findById(agendamento.id).isEmpty()
     }
+
+    def "impede excluir agendamento com pagamento confirmado"() {
+        given:
+        def cliente = Cenario.cliente(clienteRepository)
+        def pacote = Cenario.pacote(pacoteRepository)
+        def agendamento = Cenario.agendamento(agendamentoRepository, cliente, pacote)
+        mockMvc.perform(put("/api/v1/agenda/${agendamento.id}/pagamento-entrada")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([valor: 300.00, percentual: 30.00, status: "confirmado"])))
+                .andExpect(status().isOk())
+
+        when:
+        def resultado = mockMvc.perform(delete("/api/v1/agenda/${agendamento.id}")).andReturn()
+
+        then:
+        resultado.response.status == 409
+        JsonCorpo.mapa(resultado).codigo == "AGENDAMENTO_COM_PAGAMENTO"
+        agendamentoRepository.findById(agendamento.id).isPresent()
+    }
+
+    def "impede excluir agendamento com galeria vinculada"() {
+        given:
+        def cliente = Cenario.cliente(clienteRepository)
+        def pacote = Cenario.pacote(pacoteRepository)
+        def agendamento = Cenario.agendamento(agendamentoRepository, cliente, pacote)
+        agendamento.vincularGaleria("galeria-teste")
+        agendamentoRepository.saveAndFlush(agendamento)
+
+        when:
+        def resultado = mockMvc.perform(delete("/api/v1/agenda/${agendamento.id}")).andReturn()
+
+        then:
+        resultado.response.status == 409
+        JsonCorpo.mapa(resultado).codigo == "AGENDAMENTO_COM_GALERIA"
+        agendamentoRepository.findById(agendamento.id).isPresent()
+    }
 }

@@ -25,6 +25,7 @@ import com.ranny.fotografia.contrato.repository.SolicitacaoAceiteRepository;
 import com.ranny.fotografia.pacote.PacoteConsulta;
 import com.ranny.fotografia.shared.api.PaginaResponse;
 import com.ranny.fotografia.shared.api.Paginacao;
+import com.ranny.fotografia.shared.events.ContratoDesvinculadoEvent;
 import com.ranny.fotografia.shared.events.ContratoExcluidoEvent;
 import com.ranny.fotografia.shared.exception.RecursoNaoEncontradoException;
 import com.ranny.fotografia.shared.exception.RegraDeNegocioException;
@@ -250,6 +251,29 @@ public class ContratoService implements ContratoConsulta {
         contrato.cancelar();
         cancelarLinksAbertos(contrato.getId());
         publicar(contrato);
+        return ContratoResponse.de(contrato);
+    }
+
+    /**
+     * Cancela o envio de um contrato ainda nao assinado e desvincula o
+     * agendamento, liberando-o para correcao.
+     *
+     * <p>Nao publica o evento de status comercial para nao cancelar o ensaio.
+     * A agenda recebe apenas o evento de desvinculo.
+     */
+    @Transactional
+    public ContratoResponse cancelarEnvio(String id, String motivo, String por) {
+        Contrato contrato = obter(id);
+        if (contrato.getStatusAceite() == StatusAceite.ACEITO) {
+            throw new RegraDeNegocioException("CONTRATO_ACEITO",
+                    "Contrato ja aceito nao pode ter o envio cancelado. Use a substituicao de contrato.");
+        }
+        String agendamentoId = contrato.getAgendamentoId();
+        cancelarLinksAbertos(contrato.getId());
+        contrato.cancelarEnvio(motivo, por, Instant.now());
+        if (agendamentoId != null && !agendamentoId.isBlank()) {
+            eventos.publishEvent(new ContratoDesvinculadoEvent(contrato.getId(), agendamentoId));
+        }
         return ContratoResponse.de(contrato);
     }
 

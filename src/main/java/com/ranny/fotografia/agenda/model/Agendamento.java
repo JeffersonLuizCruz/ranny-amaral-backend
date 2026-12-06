@@ -1,5 +1,6 @@
 package com.ranny.fotografia.agenda.model;
 
+import com.ranny.fotografia.shared.exception.ConflitoException;
 import com.ranny.fotografia.shared.exception.RegraDeNegocioException;
 import com.ranny.fotografia.shared.financeiro.CalculadoraPagamento;
 import com.ranny.fotografia.shared.model.Auditoria;
@@ -318,9 +319,19 @@ public class Agendamento {
 
     public void validarExclusao() {
         if (contratoId != null) {
-            throw new com.ranny.fotografia.shared.exception.ConflitoException(
+            throw new ConflitoException(
                     "AGENDAMENTO_COM_CONTRATO",
                     "O agendamento possui contrato vinculado e nao pode ser excluido.");
+        }
+        if (entradaQuitada() || saldoQuitado()) {
+            throw new ConflitoException(
+                    "AGENDAMENTO_COM_PAGAMENTO",
+                    "O agendamento possui pagamento registrado e nao pode ser excluido.");
+        }
+        if (galeriaId != null && !galeriaId.isBlank()) {
+            throw new ConflitoException(
+                    "AGENDAMENTO_COM_GALERIA",
+                    "O agendamento possui galeria vinculada e nao pode ser excluido.");
         }
     }
 

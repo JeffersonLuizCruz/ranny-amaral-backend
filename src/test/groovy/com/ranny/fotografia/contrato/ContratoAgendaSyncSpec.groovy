@@ -4,6 +4,7 @@ import com.ranny.fotografia.agenda.model.StatusAgendamento
 import com.ranny.fotografia.agenda.repository.AgendamentoRepository
 import com.ranny.fotografia.cliente.repository.ClienteRepository
 import com.ranny.fotografia.contrato.repository.ContratoRepository
+import com.ranny.fotografia.contrato.model.documento.StatusSolicitacaoAceite
 import com.ranny.fotografia.contrato.repository.EstudioConfigRepository
 import com.ranny.fotografia.contrato.repository.ModeloContratoRepository
 import com.ranny.fotografia.contrato.repository.SolicitacaoAceiteRepository
@@ -224,5 +225,187 @@ class ContratoAgendaSyncSpec extends Specification {
         then:
         aposPagamento.status == StatusAgendamento.CONFIRMADO
         aposPagamento.pagamentoEntrada.status == PagamentoStatus.CONFIRMADO
+    }
+
+    def "cancelar envio de contrato pendente desvincula e libera o agendamento"() {
+        given:
+        def modelo = Cenario.modelo(modeloRepository)
+        def cliente = Cenario.cliente(clienteRepository)
+        def pacote = Cenario.pacote(pacoteRepository)
+        def agendamento = Cenario.agendamento(agendamentoRepository, cliente, pacote)
+
+        def contrato = JsonCorpo.mapa(mockMvc.perform(post("/api/v1/contratos")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        modeloId         : modelo.id,
+                        clienteId        : cliente.id,
+                        agendamentoId    : agendamento.id,
+                        pacoteId         : pacote.id,
+                        valorTotal       : 1000.00,
+                        percentualEntrada: 30.00
+                ])))
+                .andExpect(status().isCreated())
+                .andReturn())
+
+        mockMvc.perform(post("/api/v1/contratos/${contrato.id}/links-aceite")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"))
+                .andExpect(status().isOk())
+
+        aguardar { agendamentoRepository.findById(agendamento.id).get().contratoId == contrato.id }
+
+        when:
+        def resultado = mockMvc.perform(post("/api/v1/contratos/${contrato.id}/cancelar-envio")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([motivo: "Contrato enviado para o cliente errado"])))
+                .andExpect(status().isOk())
+                .andReturn()
+
+        then:
+        def cancelado = JsonCorpo.mapa(resultado)
+        cancelado.statusAceite == "cancelado"
+        cancelado.agendamentoId == null
+        cancelado.motivoEncerramento == "Contrato enviado para o cliente errado"
+        solicitacaoRepository.findByContratoIdOrderByCriadaEmDesc(contrato.id)
+                .every { it.status == StatusSolicitacaoAceite.CANCELADA }
+
+        aguardar {
+            def atual = agendamentoRepository.findById(agendamento.id).get()
+            atual.contratoId == null && atual.status == StatusAgendamento.RESERVADO
+        }
+    }
+
+    def "nao cancela envio de contrato aceito"() {
+        given:
+        def modelo = Cenario.modelo(modeloRepository)
+        def cliente = Cenario.cliente(clienteRepository)
+        def pacote = Cenario.pacote(pacoteRepository)
+        def agendamento = Cenario.agendamento(agendamentoRepository, cliente, pacote)
+
+        def contrato = JsonCorpo.mapa(mockMvc.perform(post("/api/v1/contratos")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        modeloId         : modelo.id,
+                        clienteId        : cliente.id,
+                        agendamentoId    : agendamento.id,
+                        pacoteId         : pacote.id,
+                        valorTotal       : 1000.00,
+                        percentualEntrada: 30.00
+                ])))
+                .andExpect(status().isCreated())
+                .andReturn())
+
+        def link = JsonCorpo.mapa(mockMvc.perform(post("/api/v1/contratos/${contrato.id}/links-aceite")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"))
+                .andExpect(status().isOk())
+                .andReturn())
+
+        mockMvc.perform(post("/api/v1/public/contratos/${link.token}/aceite")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        nomeCompleto : cliente.nome,
+                        tipoDocumento: "cpf",
+                        documento    : "123.456.789-00",
+                        cidade       : "São Paulo",
+                        whatsapp     : cliente.whatsapp
+                ])))
+                .andExpect(status().isOk())
+
+        when:
+        def resultado = mockMvc.perform(post("/api/v1/contratos/${contrato.id}/cancelar-envio")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([motivo: "Erro operacional"])))
+                .andReturn()
+
+        then:
+        resultado.response.status == 422
+        JsonCorpo.mapa(resultado).codigo == "CONTRATO_ACEITO"
+    }
+
+    def "nao cancela envio de contrato com pagamento confirmado"() {
+        given:
+        def modelo = Cenario.modelo(modeloRepository)
+        def cliente = Cenario.cliente(clienteRepository)
+        def pacote = Cenario.pacote(pacoteRepository)
+        def agendamento = Cenario.agendamento(agendamentoRepository, cliente, pacote)
+
+        def contrato = JsonCorpo.mapa(mockMvc.perform(post("/api/v1/contratos")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        modeloId         : modelo.id,
+                        clienteId        : cliente.id,
+                        agendamentoId    : agendamento.id,
+                        pacoteId         : pacote.id,
+                        valorTotal       : 1000.00,
+                        percentualEntrada: 30.00
+                ])))
+                .andExpect(status().isCreated())
+                .andReturn())
+
+        mockMvc.perform(post("/api/v1/contratos/${contrato.id}/links-aceite")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"))
+                .andExpect(status().isOk())
+
+        mockMvc.perform(post("/api/v1/contratos/${contrato.id}/pagamento/confirmar")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([confirmadoPor: "Equipe do estudio"])))
+                .andExpect(status().isOk())
+
+        when:
+        def resultado = mockMvc.perform(post("/api/v1/contratos/${contrato.id}/cancelar-envio")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([motivo: "Erro operacional"])))
+                .andReturn()
+
+        then:
+        resultado.response.status == 422
+        JsonCorpo.mapa(resultado).codigo == "CONTRATO_COM_PAGAMENTO"
+    }
+
+    def "cancelar envio recupera agendamento que foi cancelado pelo contrato"() {
+        given:
+        def modelo = Cenario.modelo(modeloRepository)
+        def cliente = Cenario.cliente(clienteRepository)
+        def pacote = Cenario.pacote(pacoteRepository)
+        def agendamento = Cenario.agendamento(agendamentoRepository, cliente, pacote)
+
+        def contrato = JsonCorpo.mapa(mockMvc.perform(post("/api/v1/contratos")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        modeloId         : modelo.id,
+                        clienteId        : cliente.id,
+                        agendamentoId    : agendamento.id,
+                        pacoteId         : pacote.id,
+                        valorTotal       : 1000.00,
+                        percentualEntrada: 30.00
+                ])))
+                .andExpect(status().isCreated())
+                .andReturn())
+
+        mockMvc.perform(post("/api/v1/contratos/${contrato.id}/links-aceite")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}"))
+                .andExpect(status().isOk())
+
+        aguardar { agendamentoRepository.findById(agendamento.id).get().contratoId == contrato.id }
+
+        mockMvc.perform(post("/api/v1/contratos/${contrato.id}/cancelar"))
+                .andExpect(status().isOk())
+
+        aguardar { agendamentoRepository.findById(agendamento.id).get().status == StatusAgendamento.CANCELADO }
+
+        when:
+        mockMvc.perform(post("/api/v1/contratos/${contrato.id}/cancelar-envio")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([motivo: "Corrigir contrato cancelado por engano"])))
+                .andExpect(status().isOk())
+
+        then:
+        aguardar {
+            def atual = agendamentoRepository.findById(agendamento.id).get()
+            atual.contratoId == null && atual.status == StatusAgendamento.RESERVADO
+        }
     }
 }

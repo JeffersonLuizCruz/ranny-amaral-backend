@@ -151,6 +151,18 @@ public class Contrato {
     @Column(name = "solicitacao_atual_id", length = 64)
     private String solicitacaoAtualId;
 
+    @Column(name = "motivo_encerramento", length = 1000)
+    private String motivoEncerramento;
+
+    @Column(name = "encerrado_em")
+    private Instant encerradoEm;
+
+    @Column(name = "encerrado_por", length = 120)
+    private String encerradoPor;
+
+    @Column(name = "substituido_por_id", length = 64)
+    private String substituidoPorId;
+
     @Convert(converter = DadosAceiteConverter.class)
     @Column(columnDefinition = "TEXT")
     private DadosAceite aceite;
@@ -350,6 +362,65 @@ public class Contrato {
         pagamentoFinal.cancelar();
         statusPagamentoFinal = pagamentoFinal.getStatus();
         adicionarHistorico(ContratoEventoTipo.CONTRATO_CANCELADO, "Contrato cancelado pelo estudio.", Instant.now());
+        auditoria.marcarAtualizacao();
+    }
+
+    /**
+     * Cancela o envio de um contrato ainda nao assinado e desvincula o
+     * agendamento para permitir a correcao.
+     *
+     * <p>Diferente de {@link #cancelar()}, este metodo nao derruba o ensaio:
+     * o agendamento e liberado para edicao e para a emissao de um novo
+     * contrato. Contratos aceitos nao passam por aqui; a evolucao prevista e a
+     * substituicao de contrato.
+     */
+    public void cancelarEnvio(String motivo, String por, Instant quando) {
+        if (statusAceite == StatusAceite.ACEITO) {
+            throw new RegraDeNegocioException("CONTRATO_ACEITO",
+                    "Contrato ja aceito nao pode ter o envio cancelado. Use a substituicao de contrato.");
+        }
+        if ((pagamento != null && pagamento.estaQuitado())
+                || (pagamentoFinal != null && pagamentoFinal.estaQuitado())) {
+            throw new RegraDeNegocioException("CONTRATO_COM_PAGAMENTO",
+                    "O contrato possui pagamento confirmado. Registre estorno ou credito antes de cancelar o envio.");
+        }
+        if (motivo == null || motivo.isBlank()) {
+            throw new RegraDeNegocioException("MOTIVO_CANCELAMENTO_OBRIGATORIO",
+                    "Informe o motivo do cancelamento do envio.");
+        }
+        String motivoNormalizado = motivo.trim();
+        if (motivoNormalizado.length() > 1000) {
+            throw new RegraDeNegocioException("MOTIVO_CANCELAMENTO_LONGO",
+                    "O motivo do cancelamento deve ter no maximo 1000 caracteres.");
+        }
+
+        Instant momento = quando == null ? Instant.now() : quando;
+        if (statusAceite != StatusAceite.CANCELADO) {
+            this.statusAceite = StatusAceite.CANCELADO;
+            if (pagamento != null) {
+                pagamento.cancelar();
+                statusPagamento = pagamento.getStatus();
+            }
+            if (pagamentoFinal != null) {
+                pagamentoFinal.cancelar();
+                statusPagamentoFinal = pagamentoFinal.getStatus();
+            }
+            adicionarHistorico(ContratoEventoTipo.CONTRATO_ENVIO_CANCELADO,
+                    "Envio cancelado: " + motivoNormalizado, momento);
+        }
+
+        this.solicitacaoAtualId = null;
+        this.dataValidade = null;
+        this.agendamentoId = null;
+        this.motivoEncerramento = motivoNormalizado;
+        this.encerradoEm = momento;
+        this.encerradoPor = por == null || por.isBlank() ? "Equipe do estudio" : por.trim();
+        auditoria.marcarAtualizacao();
+    }
+
+    /** Remove o vinculo com o agendamento preservando o contrato no historico. */
+    public void desvincularAgendamento() {
+        this.agendamentoId = null;
         auditoria.marcarAtualizacao();
     }
 
