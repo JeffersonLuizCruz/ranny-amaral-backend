@@ -43,6 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -328,6 +329,23 @@ public class ContratoService implements ContratoConsulta {
                         .orElseThrow(() -> new RegraDeNegocioException("VALOR_TOTAL_OBRIGATORIO",
                                 "Informe o valor total do novo contrato."));
 
+        OffsetDateTime inicio = request.dataHoraInicio() != null
+                ? request.dataHoraInicio() : agendamento.dataHoraInicio();
+        OffsetDateTime fim = request.dataHoraFim() != null
+                ? request.dataHoraFim() : agendamento.dataHoraFim();
+        String local = request.local() != null && !request.local().isBlank()
+                ? request.local().trim() : agendamento.local();
+
+        ContratoSnapshot snapshotBase = novo.snapshot();
+        if (snapshotBase == null) {
+            String clienteId = antigo.getClienteId() != null ? antigo.getClienteId() : novo.clienteId();
+            snapshotBase = snapshotFactory.montar(
+                    null, clienteId, agendamentoId, novo.pacoteId(),
+                    modeloService.obter(novo.modeloId()).getVersao(), total);
+        }
+        ContratoSnapshot snapshotAjustado = snapshotBase.comAgendamento(
+                new ContratoSnapshot.AgendamentoSnapshot(inicio, fim, local, total));
+
         BigDecimal valorPago = valorPago(antigo);
         BigDecimal entrada;
         if (valorPago.signum() > 0) {
@@ -349,7 +367,7 @@ public class ContratoService implements ContratoConsulta {
                 novo.modeloId(),
                 novo.titulo(),
                 novo.clausulas(),
-                novo.snapshot(),
+                snapshotAjustado,
                 total,
                 entrada,
                 percentual,
@@ -376,6 +394,9 @@ public class ContratoService implements ContratoConsulta {
                 novoContrato.getValorTotal(),
                 novoContrato.getValorEntrada(),
                 novoContrato.getPercentualEntrada(),
+                inicio,
+                fim,
+                local,
                 novoContrato.getPagamento().copiar(),
                 novoContrato.getPagamentoFinal().copiar(),
                 condicoesDoSnapshot(novoContrato)));

@@ -35,6 +35,12 @@ public record ContratoSnapshot(
                 deslocamento, modeloVersao);
     }
 
+    /** Reconstroi o snapshot com a nova janela do agendamento. */
+    public ContratoSnapshot comAgendamento(AgendamentoSnapshot novoAgendamento) {
+        return new ContratoSnapshot(cliente, pacote, novoAgendamento, estudio,
+                deslocamento, modeloVersao);
+    }
+
     public record ClienteSnapshot(
             String nome,
             String whatsapp,

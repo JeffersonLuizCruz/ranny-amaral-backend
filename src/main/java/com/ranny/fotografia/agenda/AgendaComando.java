@@ -5,6 +5,7 @@ import com.ranny.fotografia.shared.model.PagamentoEntrada;
 import com.ranny.fotografia.shared.model.PagamentoSaldo;
 
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import java.util.List;
 
 /**
@@ -27,6 +28,9 @@ public interface AgendaComando {
             BigDecimal valorAcordado,
             BigDecimal valorEntrada,
             BigDecimal percentualEntrada,
+            OffsetDateTime dataHoraInicio,
+            OffsetDateTime dataHoraFim,
+            String local,
             PagamentoEntrada pagamentoEntrada,
             PagamentoSaldo pagamentoFinal,
             CondicoesResumo condicoes

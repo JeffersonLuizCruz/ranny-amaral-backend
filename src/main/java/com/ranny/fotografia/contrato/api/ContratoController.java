@@ -142,6 +142,14 @@ public class ContratoController {
         return contratoService.substituir(id, request, ator(authentication));
     }
 
+    @PostMapping("/{id}/alterar")
+    @Operation(summary = "Altera pacote, valores, data, horario ou local de um contrato aceito")
+    public ContratoResponse alterar(@PathVariable String id,
+                                    @Valid @RequestBody SubstituicaoContratoRequest request,
+                                    Authentication authentication) {
+        return contratoService.substituir(id, request, ator(authentication));
+    }
+
     @GetMapping("/{id}/pagamento/comprovante/url")
     @Operation(summary = "Gera URL temporaria para o staff visualizar o comprovante")
     public ComprovanteDownloadResponse urlComprovante(@PathVariable String id) {

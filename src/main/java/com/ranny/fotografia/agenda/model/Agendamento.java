@@ -275,6 +275,8 @@ public class Agendamento {
     public void substituirContrato(String novoContratoId, String pacoteId,
                                    BigDecimal valorAcordado, BigDecimal valorEntrada,
                                    BigDecimal percentualEntrada,
+                                   OffsetDateTime dataHoraInicio, OffsetDateTime dataHoraFim,
+                                   String local,
                                    PagamentoEntrada pagamentoEntrada,
                                    PagamentoSaldo pagamentoFinal,
                                    CondicoesPacote condicoes) {
@@ -294,6 +296,15 @@ public class Agendamento {
             throw new RegraDeNegocioException("VALOR_INVALIDO",
                     "O valor acordado nao pode ser negativo.");
         }
+        if (dataHoraInicio == null || dataHoraFim == null
+                || !dataHoraFim.isAfter(dataHoraInicio)) {
+            throw new RegraDeNegocioException("PERIODO_INVALIDO",
+                    "O fim do ensaio deve ser depois do inicio.");
+        }
+        if (local == null || local.isBlank()) {
+            throw new RegraDeNegocioException("LOCAL_OBRIGATORIO",
+                    "Informe o local do ensaio.");
+        }
 
         this.contratoId = novoContratoId;
         this.pacoteId = pacoteId;
@@ -302,6 +313,9 @@ public class Agendamento {
         this.valorEntrada = CalculadoraPagamento.normalizar(valorEntrada);
         this.percentualEntrada = CalculadoraPagamento.normalizar(percentualEntrada);
         this.saldoRestante = CalculadoraPagamento.saldoRestante(this.valorAcordado, this.valorEntrada);
+        this.dataHoraInicio = dataHoraInicio;
+        this.dataHoraFim = dataHoraFim;
+        this.local = local.trim();
         this.pagamentoEntrada = pagamentoEntrada;
         this.pagamentoFinal = pagamentoFinal;
         this.status = StatusAgendamento.RESERVADO;
