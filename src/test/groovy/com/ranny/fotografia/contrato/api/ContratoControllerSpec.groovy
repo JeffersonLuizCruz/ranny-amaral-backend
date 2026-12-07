@@ -360,6 +360,130 @@ class ContratoControllerSpec extends Specification {
         atualizado.status == StatusAgendamento.RESERVADO
     }
 
+    def "remarca contrato aceito sem criar novo contrato nem novo aceite"() {
+        given:
+        def agendamento = Cenario.agendamento(agendamentoRepository, cliente, pacote)
+        def contrato = JsonCorpo.mapa(mockMvc.perform(post("/api/v1/contratos")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        modeloId         : modelo.id,
+                        clienteId        : cliente.id,
+                        agendamentoId    : agendamento.id,
+                        pacoteId         : pacote.id,
+                        valorTotal       : 1000.00,
+                        percentualEntrada: 30.00
+                ])))
+                .andExpect(status().isCreated())
+                .andReturn())
+        def link = gerarLink(contrato.id)
+        aceitar(link.token)
+        confirmarEntrada(contrato.id)
+        def statusAntes = agendamentoRepository.findById(agendamento.id).get().status
+
+        def novoInicio = "2026-12-17T09:00:00-03:00"
+        def novoFim = "2026-12-17T10:30:00-03:00"
+
+        when:
+        def resultado = mockMvc.perform(post("/api/v1/contratos/${contrato.id}/remarcar")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        motivo        : "Cliente pediu para mudar o horario",
+                        dataHoraInicio: novoInicio,
+                        dataHoraFim   : novoFim,
+                        local         : "Estúdio Remarcado"
+                ])))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath('$.id').value(contrato.id))
+                .andExpect(jsonPath('$.statusAceite').value("aceito"))
+                .andExpect(jsonPath('$.snapshot.agendamento.local').value("Estúdio Remarcado"))
+                .andExpect(jsonPath('$.pagamento.status').value("confirmado"))
+                .andReturn()
+
+        then:
+        def remarcado = JsonCorpo.mapa(resultado)
+        remarcado.id == contrato.id
+        remarcado.valorTotal == 1000.0d
+        remarcado.valorEntrada == 300.0d
+        remarcado.historico.any { it.tipo == "agendamento_remarcado" }
+        contratoRepository.findById(contrato.id as String).get().statusAceite.valor == "aceito"
+
+        def atualizado = agendamentoRepository.findById(agendamento.id).get()
+        atualizado.contratoId == contrato.id
+        atualizado.dataHoraInicio.toInstant() == OffsetDateTime.parse(novoInicio).toInstant()
+        atualizado.dataHoraFim.toInstant() == OffsetDateTime.parse(novoFim).toInstant()
+        atualizado.local == "Estúdio Remarcado"
+        atualizado.status == statusAntes
+    }
+
+    def "nao remarca contrato para horario bloqueado"() {
+        given:
+        def agendamento = Cenario.agendamento(agendamentoRepository, cliente, pacote)
+        def contrato = JsonCorpo.mapa(mockMvc.perform(post("/api/v1/contratos")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        modeloId         : modelo.id,
+                        clienteId        : cliente.id,
+                        agendamentoId    : agendamento.id,
+                        pacoteId         : pacote.id,
+                        valorTotal       : 1000.00,
+                        percentualEntrada: 30.00
+                ])))
+                .andExpect(status().isCreated())
+                .andReturn())
+        def link = gerarLink(contrato.id)
+        aceitar(link.token)
+        confirmarEntrada(contrato.id)
+        def snapshotAntes = contratoRepository.findById(contrato.id as String).get().snapshot
+        def inicioAntes = agendamentoRepository.findById(agendamento.id).get().dataHoraInicio
+
+        def novoInicio = "2026-12-18T09:00:00-03:00"
+        def novoFim = "2026-12-18T10:30:00-03:00"
+        Cenario.bloqueio(bloqueioAgendaRepository,
+                OffsetDateTime.parse(novoInicio), OffsetDateTime.parse(novoFim))
+
+        when:
+        def resultado = mockMvc.perform(post("/api/v1/contratos/${contrato.id}/remarcar")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        dataHoraInicio: novoInicio,
+                        dataHoraFim   : novoFim,
+                        local         : "Estúdio Remarcado"
+                ])))
+                .andReturn()
+
+        then:
+        resultado.response.status == 422
+        JsonCorpo.mapa(resultado).codigo == "HORARIO_BLOQUEADO"
+
+        def contratoAtual = contratoRepository.findById(contrato.id as String).get()
+        contratoAtual.statusAceite.valor == "aceito"
+        contratoAtual.snapshot.agendamento.local == snapshotAntes.agendamento.local
+        contratoAtual.snapshot.agendamento.dataHoraInicio.toInstant() ==
+                snapshotAntes.agendamento.dataHoraInicio.toInstant()
+
+        agendamentoRepository.findById(agendamento.id).get().dataHoraInicio.toInstant() ==
+                inicioAntes.toInstant()
+    }
+
+    def "nao remarca contrato que ainda nao foi aceito"() {
+        given:
+        def contrato = criarContrato()
+
+        when:
+        def resultado = mockMvc.perform(post("/api/v1/contratos/${contrato.id}/remarcar")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        dataHoraInicio: "2026-12-19T09:00:00-03:00",
+                        dataHoraFim   : "2026-12-19T10:30:00-03:00",
+                        local         : "Estúdio Remarcado"
+                ])))
+                .andReturn()
+
+        then:
+        resultado.response.status == 422
+        JsonCorpo.mapa(resultado).codigo == "CONTRATO_NAO_REMARCAREL"
+    }
+
     def "nao altera contrato para horario bloqueado"() {
         given:
         def agendamento = Cenario.agendamento(agendamentoRepository, cliente, pacote)

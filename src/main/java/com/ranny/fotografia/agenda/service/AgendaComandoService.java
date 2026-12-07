@@ -82,4 +82,45 @@ public class AgendaComandoService implements AgendaComando {
                 comando.pagamentoFinal(),
                 condicoes);
     }
+
+    @Override
+    @Transactional
+    public void aplicarRemarcacao(Remarcacao comando) {
+        Agendamento agendamento = agendamentoRepository.findById(comando.agendamentoId())
+                .orElseThrow(() -> new RecursoNaoEncontradoException(
+                        "Agendamento", comando.agendamentoId()));
+
+        if (agendamento.getStatus() == StatusAgendamento.REALIZADO
+                || agendamento.getStatus() == StatusAgendamento.CANCELADO) {
+            throw new RegraDeNegocioException("AGENDAMENTO_NAO_REMARCAREL",
+                    "O agendamento nao esta em um estado que permita remarcacao.");
+        }
+        if (agendamento.getContratoId() != null
+                && !agendamento.getContratoId().equals(comando.contratoId())) {
+            throw new RegraDeNegocioException("AGENDAMENTO_CONTRATO_DIVERGENTE",
+                    "O agendamento foi alterado por outra operacao. Recarregue e tente novamente.");
+        }
+        if (comando.dataHoraInicio() == null || comando.dataHoraFim() == null
+                || !comando.dataHoraFim().isAfter(comando.dataHoraInicio())) {
+            throw new RegraDeNegocioException("PERIODO_INVALIDO",
+                    "O fim do ensaio deve ser depois do inicio.");
+        }
+        if (comando.local() == null || comando.local().isBlank()) {
+            throw new RegraDeNegocioException("LOCAL_OBRIGATORIO",
+                    "Informe o local do ensaio.");
+        }
+        if (bloqueioAgendaRepository.existsByInicioLessThanAndFimGreaterThan(
+                comando.dataHoraFim(), comando.dataHoraInicio())) {
+            throw new RegraDeNegocioException("HORARIO_BLOQUEADO",
+                    "Este horario esta bloqueado pela equipe. Escolha outro periodo.");
+        }
+
+        if (agendamento.getContratoId() == null) {
+            agendamento.vincularContrato(comando.contratoId());
+        }
+        agendamento.remarcar(
+                comando.dataHoraInicio(),
+                comando.dataHoraFim(),
+                comando.local().trim());
+    }
 }

@@ -372,6 +372,36 @@ public class Contrato {
         auditoria.marcarAtualizacao();
     }
 
+    /**
+     * Atualiza a agenda de um contrato aceito sem exigir novo aceite.
+     *
+     * <p>O snapshot e as clausulas sao reescritos com a nova data, horario e
+     * local. O status, os valores, os pagamentos e o aceite permanecem
+     * inalterados; o evento fica registrado no historico.
+     */
+    public void remarcarAgendamento(ContratoSnapshot novoSnapshot,
+                                    List<ContratoClausula> novasClausulas,
+                                    String detalhe, Instant quando) {
+        if (statusAceite != StatusAceite.ACEITO) {
+            throw new RegraDeNegocioException("CONTRATO_NAO_REMARCAREL",
+                    "Somente contratos aceitos podem ser remarcados.");
+        }
+        if (novoSnapshot == null) {
+            throw new RegraDeNegocioException("SNAPSHOT_AUSENTE",
+                    "O contrato nao possui snapshot para atualizar.");
+        }
+        this.snapshot = novoSnapshot;
+        if (novasClausulas != null) {
+            this.clausulas = List.copyOf(novasClausulas);
+        }
+        adicionarHistorico(ContratoEventoTipo.AGENDAMENTO_REMARCADO,
+                detalhe == null || detalhe.isBlank()
+                        ? "Atendimento remarcado."
+                        : detalhe.trim(),
+                quando == null ? Instant.now() : quando);
+        auditoria.marcarAtualizacao();
+    }
+
     public void expirar() {
         if (statusAceite != StatusAceite.PENDENTE) {
             return;

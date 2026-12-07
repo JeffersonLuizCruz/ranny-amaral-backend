@@ -10,6 +10,7 @@ import com.ranny.fotografia.contrato.api.ContratoResponse;
 import com.ranny.fotografia.contrato.api.ComprovanteDownloadResponse;
 import com.ranny.fotografia.contrato.api.LinkAceiteRequest;
 import com.ranny.fotografia.contrato.api.PagamentoContratoRequests;
+import com.ranny.fotografia.contrato.api.RemarcacaoContratoRequest;
 import com.ranny.fotografia.contrato.api.SolicitacaoAceiteResponse;
 import com.ranny.fotografia.contrato.api.SubstituicaoContratoRequest;
 import com.ranny.fotografia.contrato.model.Contrato;
@@ -45,9 +46,11 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -66,6 +69,8 @@ import java.util.Optional;
 public class ContratoService implements ContratoConsulta {
 
     private static final ZoneId FUSO = ZoneId.of("America/Sao_Paulo");
+    private static final DateTimeFormatter DATA_HORA =
+            DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm", Locale.forLanguageTag("pt-BR"));
     private static final String FORMA_PAGAMENTO_PADRAO = "Pix";
     private static final String CONDICOES_PAGAMENTO_PADRAO =
             "Entrada na reserva; saldo no dia do ensaio, via Pix ou dinheiro, registrado pelo estudio.";
@@ -402,6 +407,120 @@ public class ContratoService implements ContratoConsulta {
                 condicoesDoSnapshot(novoContrato)));
 
         return ContratoResponse.de(novoContrato);
+    }
+
+    /**
+     * Remarca um contrato aceito sem criar novo contrato nem exigir novo aceite.
+     *
+     * <p>Atualiza o agendamento e o snapshot do mesmo contrato. Pacote, valores,
+     * pagamentos e status de aceite permanecem intactos. O motivo e opcional e
+     * fica registrado no historico.
+     */
+    @Transactional
+    public ContratoResponse remarcar(String id, RemarcacaoContratoRequest request, String por) {
+        Contrato contrato = obter(id);
+        if (contrato.getStatusAceite() != StatusAceite.ACEITO) {
+            throw new RegraDeNegocioException("CONTRATO_NAO_REMARCAREL",
+                    "Somente contratos aceitos podem ser remarcados.");
+        }
+
+        String agendamentoId = contrato.getAgendamentoId();
+        if (agendamentoId == null || agendamentoId.isBlank()) {
+            throw new RegraDeNegocioException("AGENDAMENTO_OBRIGATORIO",
+                    "O contrato precisa estar vinculado a um agendamento para ser remarcado.");
+        }
+
+        var agendamento = agendamentoConsulta.buscar(agendamentoId)
+                .orElseThrow(() -> new RecursoNaoEncontradoException("Agendamento", agendamentoId));
+        if (agendamento.realizado() || agendamento.cancelado()) {
+            throw new RegraDeNegocioException("AGENDAMENTO_NAO_REMARCAREL",
+                    "O agendamento nao esta em um estado que permita remarcacao.");
+        }
+
+        OffsetDateTime inicio = request.dataHoraInicio();
+        OffsetDateTime fim = request.dataHoraFim();
+        String local = request.local() == null ? "" : request.local().trim();
+        if (inicio == null || fim == null || !fim.isAfter(inicio)) {
+            throw new RegraDeNegocioException("PERIODO_INVALIDO",
+                    "O fim do ensaio deve ser depois do inicio.");
+        }
+        if (local.isBlank()) {
+            throw new RegraDeNegocioException("LOCAL_OBRIGATORIO",
+                    "Informe o local do ensaio.");
+        }
+
+        boolean mesmaAgenda =
+                inicio.toInstant().equals(agendamento.dataHoraInicio().toInstant())
+                        && fim.toInstant().equals(agendamento.dataHoraFim().toInstant())
+                        && local.equals(agendamento.local());
+        if (mesmaAgenda) {
+            return ContratoResponse.de(contrato);
+        }
+
+        ContratoSnapshot atual = contrato.getSnapshot();
+        if (atual == null) {
+            throw new RegraDeNegocioException("SNAPSHOT_AUSENTE",
+                    "O contrato nao possui snapshot para atualizar.");
+        }
+        BigDecimal valorAcordado = atual.agendamento() != null
+                && atual.agendamento().valorAcordado() != null
+                ? atual.agendamento().valorAcordado()
+                : agendamento.valorAcordado();
+        ContratoSnapshot novoSnapshot = atual.comAgendamento(
+                new ContratoSnapshot.AgendamentoSnapshot(inicio, fim, local, valorAcordado));
+        List<ContratoClausula> novasClausulas = reResolverClausulas(contrato, novoSnapshot);
+
+        Instant agora = Instant.now();
+        agendaComando.aplicarRemarcacao(new AgendaComando.Remarcacao(
+                agendamentoId, contrato.getId(), inicio, fim, local));
+        contrato.remarcarAgendamento(
+                novoSnapshot,
+                novasClausulas,
+                detalheRemarcacao(agendamento, inicio, fim, local, request.motivo(), por),
+                agora);
+
+        return ContratoResponse.de(contrato);
+    }
+
+    private List<ContratoClausula> reResolverClausulas(Contrato contrato, ContratoSnapshot snapshot) {
+        List<ContratoClausula> modelo = contrato.getClausulasModelo();
+        if (modelo == null || modelo.isEmpty()) {
+            return contrato.getClausulas();
+        }
+        ResolvedorClausulas.DadosResolucao dados = new ResolvedorClausulas.DadosResolucao(
+                contrato.getNumero(),
+                contrato.getDataEmissao(),
+                contrato.getDataValidade(),
+                contrato.getValorTotal(),
+                contrato.getValorEntrada(),
+                contrato.getPercentualEntrada(),
+                contrato.getSaldoRestante(),
+                contrato.getFormaPagamento());
+        return resolvedorClausulas.resolver(modelo, snapshot, dados);
+    }
+
+    private static String detalheRemarcacao(
+            com.ranny.fotografia.agenda.AgendamentoConsulta.ResumoAgendamento agendamento,
+            OffsetDateTime inicio, OffsetDateTime fim, String local,
+            String motivo, String por) {
+        String anterior = formatar(agendamento.dataHoraInicio()) + " em " + agendamento.local();
+        String nova = formatar(inicio) + " a " + formatar(fim) + " em " + local;
+        StringBuilder detalhe = new StringBuilder(
+                "Atendimento remarcado de %s para %s.".formatted(anterior, nova));
+        if (motivo != null && !motivo.isBlank()) {
+            detalhe.append(" Motivo: ").append(motivo.trim());
+            if (!detalhe.toString().endsWith(".")) {
+                detalhe.append('.');
+            }
+        }
+        if (por != null && !por.isBlank()) {
+            detalhe.append(" Registrado por ").append(por.trim()).append('.');
+        }
+        return detalhe.toString();
+    }
+
+    private static String formatar(OffsetDateTime data) {
+        return data == null ? "" : DATA_HORA.format(data.atZoneSameInstant(FUSO));
     }
 
     // ------------------------------------------------------------------

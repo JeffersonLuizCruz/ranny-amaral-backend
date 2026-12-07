@@ -150,6 +150,14 @@ public class ContratoController {
         return contratoService.substituir(id, request, ator(authentication));
     }
 
+    @PostMapping("/{id}/remarcar")
+    @Operation(summary = "Remarca data, horario e local de um contrato aceito sem novo aceite")
+    public ContratoResponse remarcar(@PathVariable String id,
+                                     @Valid @RequestBody RemarcacaoContratoRequest request,
+                                     Authentication authentication) {
+        return contratoService.remarcar(id, request, ator(authentication));
+    }
+
     @GetMapping("/{id}/pagamento/comprovante/url")
     @Operation(summary = "Gera URL temporaria para o staff visualizar o comprovante")
     public ComprovanteDownloadResponse urlComprovante(@PathVariable String id) {

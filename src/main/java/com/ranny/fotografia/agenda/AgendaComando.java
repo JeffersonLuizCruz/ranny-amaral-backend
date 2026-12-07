@@ -20,6 +20,8 @@ public interface AgendaComando {
 
     void aplicarSubstituicao(SubstituicaoContrato comando);
 
+    void aplicarRemarcacao(Remarcacao comando);
+
     record SubstituicaoContrato(
             String agendamentoId,
             String contratoAnteriorId,
@@ -34,6 +36,15 @@ public interface AgendaComando {
             PagamentoEntrada pagamentoEntrada,
             PagamentoSaldo pagamentoFinal,
             CondicoesResumo condicoes
+    ) {
+    }
+
+    record Remarcacao(
+            String agendamentoId,
+            String contratoId,
+            OffsetDateTime dataHoraInicio,
+            OffsetDateTime dataHoraFim,
+            String local
     ) {
     }
 

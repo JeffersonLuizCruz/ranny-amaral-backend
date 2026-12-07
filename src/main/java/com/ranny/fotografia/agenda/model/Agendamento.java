@@ -169,8 +169,32 @@ public class Agendamento {
         auditoria.marcarAtualizacao();
     }
 
-    public void alterarStatus(StatusAgendamento novoStatus) {
-        if (!status.podeTransicionarPara(novoStatus)) {
+    /**
+     * Remarca o atendimento sem alterar pacote, valores, pagamentos ou status.
+     *
+     * <p>Usado quando o contrato ja foi aceito e o cliente apenas mudou de data,
+     * horario ou local. O contrato continua valido e nao exige novo aceite.
+     */
+    public void remarcar(OffsetDateTime inicio, OffsetDateTime fim, String local) {
+        if (status == StatusAgendamento.REALIZADO || status == StatusAgendamento.CANCELADO) {
+            throw new RegraDeNegocioException("AGENDAMENTO_NAO_REMARCAREL",
+                    "O agendamento nao esta em um estado que permita remarcacao.");
+        }
+        if (inicio == null || fim == null || !fim.isAfter(inicio)) {
+            throw new RegraDeNegocioException("PERIODO_INVALIDO",
+                    "O fim do ensaio deve ser depois do inicio.");
+        }
+        if (local == null || local.isBlank()) {
+            throw new RegraDeNegocioException("LOCAL_OBRIGATORIO",
+                    "Informe o local do ensaio.");
+        }
+        this.dataHoraInicio = inicio;
+        this.dataHoraFim = fim;
+        this.local = local.trim();
+        auditoria.marcarAtualizacao();
+    }
+
+    public void alterarStatus(StatusAgendamento novoStatus) {        if (!status.podeTransicionarPara(novoStatus)) {
             throw new RegraDeNegocioException("TRANSICAO_INVALIDA",
                     "Nao e permitido alterar o agendamento de '%s' para '%s'."
                             .formatted(status.getValor(), novoStatus.getValor()));
