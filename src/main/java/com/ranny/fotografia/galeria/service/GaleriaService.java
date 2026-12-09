@@ -1,5 +1,6 @@
 package com.ranny.fotografia.galeria.service;
 
+import com.ranny.fotografia.agenda.AgendaComando;
 import com.ranny.fotografia.agenda.AgendamentoConsulta;
 import com.ranny.fotografia.arquivo.ArquivoConsulta;
 import com.ranny.fotografia.arquivo.ArquivoFinalidade;
@@ -114,6 +115,7 @@ public class GaleriaService implements GaleriaConsulta {
     private final DownloadGaleriaRepository downloadRepository;
     private final EventoGaleriaRepository eventoRepository;
     private final TokenDownloadSelecaoRepository tokenDownloadRepository;
+    private final AgendaComando agendaComando;
     private final AgendamentoConsulta agendamentoConsulta;
     private final ClienteConsulta clienteConsulta;
     private final EstudioConsulta estudioConsulta;
@@ -135,6 +137,7 @@ public class GaleriaService implements GaleriaConsulta {
                           DownloadGaleriaRepository downloadRepository,
                           EventoGaleriaRepository eventoRepository,
                           TokenDownloadSelecaoRepository tokenDownloadRepository,
+                          AgendaComando agendaComando,
                           AgendamentoConsulta agendamentoConsulta,
                           ClienteConsulta clienteConsulta,
                           EstudioConsulta estudioConsulta,
@@ -157,6 +160,7 @@ public class GaleriaService implements GaleriaConsulta {
         this.downloadRepository = downloadRepository;
         this.eventoRepository = eventoRepository;
         this.tokenDownloadRepository = tokenDownloadRepository;
+        this.agendaComando = agendaComando;
         this.agendamentoConsulta = agendamentoConsulta;
         this.clienteConsulta = clienteConsulta;
         this.estudioConsulta = estudioConsulta;
@@ -175,30 +179,34 @@ public class GaleriaService implements GaleriaConsulta {
                 .buscar(request.agendamentoId())
                 .orElseThrow(() -> new RecursoNaoEncontradoException("Agendamento", request.agendamentoId()));
 
-        return galeriaRepository.findByAgendamentoId(request.agendamentoId())
-                .map(this::response)
-                .orElseGet(() -> {
-                    var condicoes = agendamento.condicoes();
-                    int fotos = condicoes == null ? 0 : condicoes.quantidadeFotosInclusas();
-                    int fotosProntas = condicoes == null ? 0
-                            : condicoes.quantidadeFotosProntasInclusas();
-                    int videos = condicoes == null ? 0 : condicoes.quantidadeVideosInclusos();
-                    BigDecimal valorExtra = condicoes == null ? BigDecimal.ZERO : condicoes.valorFotoExtra();
-                    List<FaixaFotoExtraSnapshot> faixasExtras =
-                            condicoes == null ? List.of() : condicoes.faixasFotoExtra();
-                    String clienteNome = clienteConsulta.buscar(agendamento.clienteId())
-                            .map(cliente -> cliente.nome())
-                            .orElseGet(() -> agendamento.contato() == null
-                                    ? null : agendamento.contato().nome());
+        var existente = galeriaRepository.findByAgendamentoId(request.agendamentoId());
+        if (existente.isPresent()) {
+            Galeria galeria = existente.get();
+            agendaComando.vincularGaleria(agendamento.id(), galeria.getId());
+            return response(galeria);
+        }
 
-                    Galeria galeria = Galeria.criar(
-                            ESTUDIO_PADRAO, agendamento.id(), agendamento.contratoId(),
-                            agendamento.clienteId(), clienteNome, fotos, fotosProntas, videos,
-                            valorExtra, faixasExtras);
-                    galeriaRepository.save(galeria);
-                    evento(galeria, EventoGaleriaTipo.CRIADA, "Galeria criada para o ensaio.");
-                    return response(galeria);
-                });
+        var condicoes = agendamento.condicoes();
+        int fotos = condicoes == null ? 0 : condicoes.quantidadeFotosInclusas();
+        int fotosProntas = condicoes == null ? 0
+                : condicoes.quantidadeFotosProntasInclusas();
+        int videos = condicoes == null ? 0 : condicoes.quantidadeVideosInclusos();
+        BigDecimal valorExtra = condicoes == null ? BigDecimal.ZERO : condicoes.valorFotoExtra();
+        List<FaixaFotoExtraSnapshot> faixasExtras =
+                condicoes == null ? List.of() : condicoes.faixasFotoExtra();
+        String clienteNome = clienteConsulta.buscar(agendamento.clienteId())
+                .map(cliente -> cliente.nome())
+                .orElseGet(() -> agendamento.contato() == null
+                        ? null : agendamento.contato().nome());
+
+        Galeria galeria = Galeria.criar(
+                ESTUDIO_PADRAO, agendamento.id(), agendamento.contratoId(),
+                agendamento.clienteId(), clienteNome, fotos, fotosProntas, videos,
+                valorExtra, faixasExtras);
+        galeriaRepository.save(galeria);
+        agendaComando.vincularGaleria(agendamento.id(), galeria.getId());
+        evento(galeria, EventoGaleriaTipo.CRIADA, "Galeria criada para o ensaio.");
+        return response(galeria);
     }
 
     @Transactional(readOnly = true)
@@ -254,6 +262,15 @@ public class GaleriaService implements GaleriaConsulta {
                 resumoExtras(galeria, pedidosExtras),
                 historico,
                 galeriaResponse.pacoteNome());
+    }
+
+    /** Detalha a galeria de um ensaio; 404 quando o ensaio ainda nao tem galeria. */
+    @Transactional(readOnly = true)
+    public GaleriaDtos.GaleriaDetalheResponse detalharPorAgendamento(String agendamentoId) {
+        Galeria galeria = galeriaRepository.findByAgendamentoId(agendamentoId)
+                .orElseThrow(() -> new RecursoNaoEncontradoException(
+                        "Galeria do agendamento", agendamentoId));
+        return detalhar(galeria.getId());
     }
 
     @Transactional(readOnly = true)

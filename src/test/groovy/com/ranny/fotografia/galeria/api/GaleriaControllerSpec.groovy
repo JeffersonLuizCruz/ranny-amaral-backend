@@ -2087,6 +2087,64 @@ class GaleriaControllerSpec extends Specification {
         return imagemJpeg(120, 80, Color.BLUE)
     }
 
+    def "detalha a galeria pelo agendamento"() {
+        given:
+        def cliente = Cenario.cliente(clienteRepository, "Cliente Galeria Por Agendamento")
+        def pacote = Cenario.pacote(pacoteRepository, "Galeria", new BigDecimal("1000.00"), 1, 0)
+        def agendamento = Cenario.agendamento(agendamentoRepository, cliente, pacote,
+                Cenario.amanhaAsDez(), StatusAgendamento.RESERVADO)
+        def galeria = JsonCorpo.mapa(mockMvc.perform(post("/api/v1/galerias")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([agendamentoId: agendamento.id])))
+                .andExpect(status().isOk())
+                .andReturn())
+
+        when:
+        def resultado = mockMvc.perform(
+                get("/api/v1/galerias/por-agendamento/${agendamento.id}"))
+                .andExpect(status().isOk())
+                .andReturn()
+
+        then:
+        JsonCorpo.mapa(resultado).galeria.id == galeria.id
+        JsonCorpo.mapa(resultado).galeria.agendamentoId == agendamento.id
+    }
+
+    def "retorna 404 quando o agendamento nao tem galeria"() {
+        given:
+        def cliente = Cenario.cliente(clienteRepository, "Cliente Sem Galeria")
+        def pacote = Cenario.pacote(pacoteRepository, "Galeria", new BigDecimal("1000.00"), 1, 0)
+        def agendamento = Cenario.agendamento(agendamentoRepository, cliente, pacote,
+                Cenario.amanhaAsDez(), StatusAgendamento.RESERVADO)
+
+        when:
+        def resultado = mockMvc.perform(
+                get("/api/v1/galerias/por-agendamento/${agendamento.id}"))
+                .andReturn()
+
+        then:
+        resultado.response.status == 404
+        JsonCorpo.mapa(resultado).codigo == "RECURSO_NAO_ENCONTRADO"
+    }
+
+    def "vincula a galeria criada ao agendamento"() {
+        given:
+        def cliente = Cenario.cliente(clienteRepository, "Cliente Vinculo Galeria")
+        def pacote = Cenario.pacote(pacoteRepository, "Galeria", new BigDecimal("1000.00"), 1, 0)
+        def agendamento = Cenario.agendamento(agendamentoRepository, cliente, pacote,
+                Cenario.amanhaAsDez(), StatusAgendamento.RESERVADO)
+
+        when:
+        def galeria = JsonCorpo.mapa(mockMvc.perform(post("/api/v1/galerias")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([agendamentoId: agendamento.id])))
+                .andExpect(status().isOk())
+                .andReturn())
+
+        then:
+        agendamentoRepository.findById(agendamento.id).get().galeriaId == galeria.id
+    }
+
     private static byte[] imagemJpeg(int largura, int altura, Color cor) {
         def imagem = new BufferedImage(largura, altura, BufferedImage.TYPE_INT_RGB)
         def graphics = imagem.createGraphics()

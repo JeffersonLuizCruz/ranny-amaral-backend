@@ -365,6 +365,16 @@ public class Agendamento {
     }
 
     public void vincularGaleria(String galeriaId) {
+        if (galeriaId == null || galeriaId.isBlank()) {
+            return;
+        }
+        if (galeriaId.equals(this.galeriaId)) {
+            return;
+        }
+        if (this.galeriaId != null) {
+            throw new ConflitoException("AGENDAMENTO_COM_GALERIA",
+                    "O agendamento ja possui outra galeria vinculada.");
+        }
         this.galeriaId = galeriaId;
         auditoria.marcarAtualizacao();
     }

@@ -123,4 +123,13 @@ public class AgendaComandoService implements AgendaComando {
                 comando.dataHoraFim(),
                 comando.local().trim());
     }
+
+    @Override
+    @Transactional
+    public void vincularGaleria(String agendamentoId, String galeriaId) {
+        Agendamento agendamento = agendamentoRepository.findById(agendamentoId)
+                .orElseThrow(() -> new RecursoNaoEncontradoException(
+                        "Agendamento", agendamentoId));
+        agendamento.vincularGaleria(galeriaId);
+    }
 }

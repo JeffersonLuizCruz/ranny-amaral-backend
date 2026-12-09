@@ -44,6 +44,13 @@ public class GaleriaController {
         return galeriaService.listar(status, q, baixada, pagina, tamanho);
     }
 
+    @GetMapping("/por-agendamento/{agendamentoId}")
+    @Operation(summary = "Detalha a galeria de um ensaio")
+    public GaleriaDtos.GaleriaDetalheResponse detalharPorAgendamento(
+            @PathVariable String agendamentoId) {
+        return galeriaService.detalharPorAgendamento(agendamentoId);
+    }
+
     @GetMapping("/{id}")
     @Operation(summary = "Detalha uma galeria")
     public GaleriaDtos.GaleriaDetalheResponse detalhar(@PathVariable String id) {

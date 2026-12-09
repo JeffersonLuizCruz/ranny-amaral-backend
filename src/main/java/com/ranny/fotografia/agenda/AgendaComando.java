@@ -22,6 +22,9 @@ public interface AgendaComando {
 
     void aplicarRemarcacao(Remarcacao comando);
 
+    /** Liga a galeria criada ao ensaio, sem alterar o restante do agendamento. */
+    void vincularGaleria(String agendamentoId, String galeriaId);
+
     record SubstituicaoContrato(
             String agendamentoId,
             String contratoAnteriorId,
