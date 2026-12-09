@@ -891,42 +891,29 @@ class ContratoControllerSpec extends Specification {
         resultado.itens[0].pagamento.comprovante != null
     }
 
-    def "filtra fila de entrada em aberto apenas para contratos ja aceitos"() {
+    def "filtra fila de rascunho apenas para contratos sem link"() {
         given:
-        def aceitoSemComprovante = criarContrato()
-        aceitar(gerarLink(aceitoSemComprovante.id).token)
+        def rascunho = criarContrato()
 
-        def aceitoComComprovante = criarContrato()
-        def linkComprovante = gerarLink(aceitoComComprovante.id)
-        aceitar(linkComprovante.token)
-        enviarComprovante(linkComprovante.token)
+        def comLink = criarContrato()
+        gerarLink(comLink.id)
 
-        def rejeitado = criarContrato()
-        def linkRejeitado = gerarLink(rejeitado.id)
-        aceitar(linkRejeitado.token)
-        enviarComprovante(linkRejeitado.token)
-        mockMvc.perform(post("/api/v1/contratos/${rejeitado.id}/pagamento/rejeitar")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(JsonCorpo.json([motivo: "Comprovante ilegivel."])))
-                .andExpect(status().isOk())
-
-        def naoAceito = criarContrato()
-        gerarLink(naoAceito.id)
+        def aceito = criarContrato()
+        aceitar(gerarLink(aceito.id).token)
 
         when:
         def resultado = JsonCorpo.mapa(mockMvc.perform(get("/api/v1/contratos")
-                .param("situacao", "entrada_em_aberto")).andReturn())
+                .param("situacao", "rascunho")).andReturn())
         def ids = resultado.itens.collect { it.id }
 
         then:
-        resultado.itens.size() == 2
-        ids.contains(aceitoSemComprovante.id)
-        ids.contains(rejeitado.id)
-        !ids.contains(aceitoComComprovante.id)
-        !ids.contains(naoAceito.id)
+        resultado.itens.size() == 1
+        ids.contains(rascunho.id)
+        !ids.contains(comLink.id)
+        !ids.contains(aceito.id)
     }
 
-    def "filtra fila de aguardando aceite sem duplicar comprovante em analise"() {
+    def "filtra fila de aguardando cliente unindo sem aceite e sem comprovante"() {
         given:
         def rascunho = criarContrato()
 
@@ -939,21 +926,50 @@ class ContratoControllerSpec extends Specification {
         expiradoEntidade.expirar()
         contratoRepository.saveAndFlush(expiradoEntidade)
 
+        def aceitoSemComprovante = criarContrato()
+        aceitar(gerarLink(aceitoSemComprovante.id).token)
+
+        def rejeitado = criarContrato()
+        def linkRejeitado = gerarLink(rejeitado.id)
+        aceitar(linkRejeitado.token)
+        enviarComprovante(linkRejeitado.token)
+        mockMvc.perform(post("/api/v1/contratos/${rejeitado.id}/pagamento/rejeitar")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([motivo: "Comprovante ilegivel."])))
+                .andExpect(status().isOk())
+
         def comComprovante = criarContrato()
-        def linkComprovante = gerarLink(comComprovante.id)
-        enviarComprovante(linkComprovante.token)
+        enviarComprovante(gerarLink(comComprovante.id).token)
 
         when:
         def resultado = JsonCorpo.mapa(mockMvc.perform(get("/api/v1/contratos")
-                .param("situacao", "aguardando_aceite")).andReturn())
+                .param("situacao", "aguardando_cliente")).andReturn())
         def ids = resultado.itens.collect { it.id }
 
         then:
-        resultado.itens.size() == 2
+        resultado.itens.size() == 4
         ids.contains(pendente.id)
         ids.contains(expirado.id)
+        ids.contains(aceitoSemComprovante.id)
+        ids.contains(rejeitado.id)
         !ids.contains(rascunho.id)
         !ids.contains(comComprovante.id)
+    }
+
+    def "aceita os nomes antigos das filas unificadas"() {
+        given:
+        def contrato = criarContrato()
+        gerarLink(contrato.id)
+
+        when:
+        def antigoAceite = JsonCorpo.mapa(mockMvc.perform(get("/api/v1/contratos")
+                .param("situacao", "aguardando_aceite")).andReturn())
+        def antigoEntrada = JsonCorpo.mapa(mockMvc.perform(get("/api/v1/contratos")
+                .param("situacao", "entrada_em_aberto")).andReturn())
+
+        then:
+        antigoAceite.itens*.id == [contrato.id]
+        antigoEntrada.itens*.id == [contrato.id]
     }
 
     def "ordena comprovantes em analise do mais antigo para o mais recente"() {

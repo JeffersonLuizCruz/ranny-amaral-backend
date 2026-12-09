@@ -9,11 +9,14 @@ package com.ranny.fotografia.contrato.model;
  */
 public enum SituacaoContrato {
 
-    /** Contrato aguardando o cliente aceitar o link. */
-    AGUARDANDO_ACEITE("aguardando_aceite"),
+    /** Contrato em rascunho: o link de aceite ainda nao foi enviado ao cliente. */
+    RASCUNHO("rascunho"),
 
-    /** Contrato ja aceito com entrada ainda nao paga. */
-    ENTRADA_EM_ABERTO("entrada_em_aberto"),
+    /**
+     * Aguardando o cliente: ainda nao assinou, ou assinou e nao anexou o
+     * comprovante de entrada.
+     */
+    AGUARDANDO_CLIENTE("aguardando_cliente"),
 
     /** Comprovante de entrada enviado e aguardando aprovacao do staff. */
     COMPROVANTE_EM_ANALISE("comprovante_em_analise");
@@ -31,6 +34,11 @@ public enum SituacaoContrato {
     public static SituacaoContrato de(String valor) {
         if (valor == null || valor.isBlank()) {
             return null;
+        }
+        // Compatibilidade com as filas antigas, unificadas em AGUARDANDO_CLIENTE.
+        if ("aguardando_aceite".equalsIgnoreCase(valor)
+                || "entrada_em_aberto".equalsIgnoreCase(valor)) {
+            return AGUARDANDO_CLIENTE;
         }
         for (SituacaoContrato situacao : values()) {
             if (situacao.valor.equalsIgnoreCase(valor)) {

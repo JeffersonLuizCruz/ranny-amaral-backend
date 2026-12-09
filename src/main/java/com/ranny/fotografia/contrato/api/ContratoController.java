@@ -42,7 +42,7 @@ public class ContratoController {
             @RequestParam(required = false) StatusAceite statusAceite,
             @RequestParam(required = false) PagamentoStatus statusEntrada,
             @RequestParam(required = false) PagamentoStatus statusSaldoFinal,
-            @Parameter(description = "Fila operacional: aguardando_aceite, entrada_em_aberto ou comprovante_em_analise")
+            @Parameter(description = "Fila operacional: rascunho, aguardando_cliente ou comprovante_em_analise")
             @RequestParam(required = false) SituacaoContrato situacao,
             @RequestParam(required = false) String clienteId,
             @RequestParam(required = false) String agendamentoId,

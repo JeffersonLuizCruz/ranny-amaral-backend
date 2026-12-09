@@ -63,18 +63,31 @@ public final class ContratoSpecifications {
 
     /**
      * Fila operacional do staff. As tres situacoes sao mutuamente exclusivas:
-     * um comprovante em analise tem prioridade sobre o aceite; contratos sem
-     * aceite nao entram na fila de entrada.
+     * um comprovante em analise tem prioridade sobre o aceite; rascunhos ficam
+     * fora das filas de aceite e entrada.
      */
     public static Specification<Contrato> daSituacao(SituacaoContrato situacao) {
         if (situacao == null) {
             return null;
         }
         return switch (situacao) {
-            case AGUARDANDO_ACEITE -> aguardandoAceite();
-            case ENTRADA_EM_ABERTO -> entradaEmAberto();
+            case RASCUNHO -> rascunho();
+            case AGUARDANDO_CLIENTE -> aguardandoCliente();
             case COMPROVANTE_EM_ANALISE -> comprovanteEmAnalise();
         };
+    }
+
+    /** Contrato ainda sem link de aceite gerado. */
+    public static Specification<Contrato> rascunho() {
+        return (root, query, cb) -> cb.equal(root.get("statusAceite"), StatusAceite.RASCUNHO);
+    }
+
+    /**
+     * Aguardando o cliente: sem aceite (pendente/expirado) ou aceito com a
+     * entrada em aberto. Comprovante em analise tem prioridade e nao entra.
+     */
+    public static Specification<Contrato> aguardandoCliente() {
+        return aguardandoAceite().or(entradaEmAberto());
     }
 
     public static Specification<Contrato> aguardandoAceite() {
