@@ -694,4 +694,87 @@ class AgendaControllerSpec extends Specification {
         JsonCorpo.mapa(resultado).codigo == "AGENDAMENTO_COM_GALERIA"
         agendamentoRepository.findById(agendamento.id).isPresent()
     }
+
+    def "exclui agendamento com saldo isento e sem pagamento recebido"() {
+        given:
+        def pacote = Cenario.pacote(pacoteRepository)
+        def criado = JsonCorpo.mapa(mockMvc.perform(post("/api/v1/agenda")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        pacoteId         : pacote.id,
+                        dataHoraInicio   : "2026-12-10T10:00:00-03:00",
+                        local            : "Estúdio Teste",
+                        valorAcordado    : 1000.00,
+                        valorEntrada     : 1000.00,
+                        percentualEntrada: 100.00
+                ])))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath('$.pagamentoEntrada.status').value("pendente"))
+                .andExpect(jsonPath('$.pagamentoFinal.status').value("isento"))
+                .andReturn())
+
+        when:
+        def resultado = mockMvc.perform(delete("/api/v1/agenda/${criado.id}")).andReturn()
+
+        then:
+        resultado.response.status == 204
+        agendamentoRepository.findById(criado.id as String).isEmpty()
+    }
+
+    def "exclui agendamento com entrada isenta e sem pagamento recebido"() {
+        given:
+        def pacote = Cenario.pacote(pacoteRepository)
+        def criado = JsonCorpo.mapa(mockMvc.perform(post("/api/v1/agenda")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        pacoteId         : pacote.id,
+                        dataHoraInicio   : "2026-12-10T10:00:00-03:00",
+                        local            : "Estúdio Teste",
+                        valorAcordado    : 1000.00,
+                        valorEntrada     : 0.00,
+                        percentualEntrada: 0.00
+                ])))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath('$.pagamentoEntrada.status').value("isento"))
+                .andExpect(jsonPath('$.pagamentoFinal.status').value("pendente"))
+                .andReturn())
+
+        when:
+        def resultado = mockMvc.perform(delete("/api/v1/agenda/${criado.id}")).andReturn()
+
+        then:
+        resultado.response.status == 204
+        agendamentoRepository.findById(criado.id as String).isEmpty()
+    }
+
+    def "repetir a mesma Idempotency-Key devolve o mesmo agendamento"() {
+        given:
+        def pacote = Cenario.pacote(pacoteRepository)
+        def corpo = [
+                pacoteId         : pacote.id,
+                dataHoraInicio   : "2026-12-10T10:00:00-03:00",
+                local            : "Estúdio Teste",
+                valorAcordado    : 1000.00,
+                valorEntrada     : 300.00,
+                percentualEntrada: 30.00
+        ]
+
+        when:
+        def primeiro = JsonCorpo.mapa(mockMvc.perform(post("/api/v1/agenda")
+                .header("Idempotency-Key", "chave-idempotencia-teste")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json(corpo)))
+                .andExpect(status().isCreated())
+                .andReturn())
+        def segundo = JsonCorpo.mapa(mockMvc.perform(post("/api/v1/agenda")
+                .header("Idempotency-Key", "chave-idempotencia-teste")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json(corpo)))
+                .andExpect(status().isCreated())
+                .andReturn())
+
+        then:
+        segundo.id == primeiro.id
+        agendamentoRepository.count() == 1
+    }
 }

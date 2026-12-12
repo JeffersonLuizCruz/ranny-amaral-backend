@@ -247,6 +247,18 @@ public class Agendamento {
     }
 
     /**
+     * Exclusao so e bloqueada quando ha dinheiro efetivamente recebido.
+     *
+     * <p>Entrada/saldo ISENTO continuam "quitados" para as regras de galeria,
+     * mas nao representam pagamento e nao podem impedir apagar uma reserva sem
+     * recebimento.
+     */
+    public boolean possuiPagamentoRecebido() {
+        return (pagamentoEntrada != null && pagamentoEntrada.possuiValorRecebido())
+                || (pagamentoFinal != null && pagamentoFinal.possuiValorRecebido());
+    }
+
+    /**
      * Promove o atendimento para REALIZADO quando a data do ensaio chegou e
      * entrada e saldo final estao quitados.
      *
@@ -413,7 +425,7 @@ public class Agendamento {
                     "AGENDAMENTO_COM_CONTRATO",
                     "O agendamento possui contrato vinculado e nao pode ser excluido.");
         }
-        if (entradaQuitada() || saldoQuitado()) {
+        if (possuiPagamentoRecebido()) {
             throw new ConflitoException(
                     "AGENDAMENTO_COM_PAGAMENTO",
                     "O agendamento possui pagamento registrado e nao pode ser excluido.");

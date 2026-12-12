@@ -9,11 +9,13 @@ import com.ranny.fotografia.agenda.api.AgendamentoResponse;
 import com.ranny.fotografia.agenda.model.Agendamento;
 import com.ranny.fotografia.agenda.model.CondicoesPacote;
 import com.ranny.fotografia.agenda.model.ContatoReserva;
+import com.ranny.fotografia.agenda.model.IdempotenciaAgendamento;
 import com.ranny.fotografia.agenda.model.PromocaoAplicada;
 import com.ranny.fotografia.agenda.model.StatusAgendamento;
 import com.ranny.fotografia.agenda.model.TaxaDeslocamento;
 import com.ranny.fotografia.agenda.repository.AgendamentoRepository;
 import com.ranny.fotografia.agenda.repository.BloqueioAgendaRepository;
+import com.ranny.fotografia.agenda.repository.IdempotenciaAgendamentoRepository;
 import com.ranny.fotografia.cliente.ClienteConsulta;
 import com.ranny.fotografia.cliente.ClienteResumo;
 import com.ranny.fotografia.pacote.PacoteConsulta;
@@ -35,6 +37,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -56,21 +59,25 @@ import java.util.Optional;
 public class AgendaService implements AgendamentoConsulta {
 
     private static final BigDecimal PERCENTUAL_ENTRADA_PADRAO = BigDecimal.valueOf(30);
+    private static final Duration IDEMPOTENCIA_TTL = Duration.ofHours(24);
     private static final ZoneId FUSO_ESTUDIO = ZoneId.of("America/Sao_Paulo");
 
     private final AgendamentoRepository agendamentoRepository;
     private final BloqueioAgendaRepository bloqueioAgendaRepository;
+    private final IdempotenciaAgendamentoRepository idempotenciaRepository;
     private final ClienteConsulta clienteConsulta;
     private final PacoteConsulta pacoteConsulta;
     private final ContratoDoAgendamentoConsulta contratoDoAgendamentoConsulta;
 
     public AgendaService(AgendamentoRepository agendamentoRepository,
                          BloqueioAgendaRepository bloqueioAgendaRepository,
+                         IdempotenciaAgendamentoRepository idempotenciaRepository,
                          ClienteConsulta clienteConsulta,
                          PacoteConsulta pacoteConsulta,
                          ContratoDoAgendamentoConsulta contratoDoAgendamentoConsulta) {
         this.agendamentoRepository = agendamentoRepository;
         this.bloqueioAgendaRepository = bloqueioAgendaRepository;
+        this.idempotenciaRepository = idempotenciaRepository;
         this.clienteConsulta = clienteConsulta;
         this.pacoteConsulta = pacoteConsulta;
         this.contratoDoAgendamentoConsulta = contratoDoAgendamentoConsulta;
@@ -176,6 +183,38 @@ public class AgendaService implements AgendamentoConsulta {
                 taxaDeslocamento);
 
         return AgendamentoResponse.de(agendamentoRepository.save(agendamento));
+    }
+
+    /**
+     * Cria com idempotencia opcional.
+     *
+     * <p>O mesmo {@code Idempotency-Key} dentro da janela de 24h devolve o
+     * agendamento ja criado. Retries de rede e cliques duplicados nao geram
+     * novas reservas quando o cliente envia a chave.
+     */
+    @Transactional
+    public AgendamentoResponse criar(AgendamentoRequest request, String idempotencyKey) {
+        String chave = normalizarIdempotencyKey(idempotencyKey);
+        if (chave == null) {
+            return criar(request);
+        }
+
+        Instant agora = Instant.now();
+        Optional<String> existente = idempotenciaRepository
+                .findByChaveAndExpiraEmAfter(chave, agora)
+                .map(IdempotenciaAgendamento::getAgendamentoId);
+        if (existente.isPresent()) {
+            Optional<Agendamento> agendamento = agendamentoRepository.findById(existente.get());
+            if (agendamento.isPresent()) {
+                return AgendamentoResponse.de(agendamento.get());
+            }
+        }
+
+        AgendamentoResponse criado = criar(request);
+        agendamentoRepository.flush();
+        idempotenciaRepository.saveAndFlush(IdempotenciaAgendamento.de(
+                chave, criado.id(), agora, agora.plus(IDEMPOTENCIA_TTL)));
+        return criado;
     }
 
     @Transactional
@@ -520,5 +559,14 @@ public class AgendaService implements AgendamentoConsulta {
 
     private static String normalizar(String valor) {
         return valor == null || valor.isBlank() ? null : valor.trim();
+    }
+
+    private static String normalizarIdempotencyKey(String valor) {
+        String chave = normalizar(valor);
+        if (chave != null && chave.length() > 100) {
+            throw new RequisicaoInvalidaException("IDEMPOTENCY_KEY_INVALIDA",
+                    "A chave de idempotencia deve ter no maximo 100 caracteres.");
+        }
+        return chave;
     }
 }

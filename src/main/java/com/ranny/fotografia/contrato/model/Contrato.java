@@ -465,8 +465,7 @@ public class Contrato {
             throw new RegraDeNegocioException("CONTRATO_SUBSTITUIDO",
                     "Contrato substituido nao pode ter o envio cancelado.");
         }
-        if ((pagamento != null && pagamento.estaQuitado())
-                || (pagamentoFinal != null && pagamentoFinal.estaQuitado())) {
+        if (possuiPagamentoRecebido()) {
             throw new RegraDeNegocioException("CONTRATO_COM_PAGAMENTO",
                     "O contrato possui pagamento confirmado. Registre estorno ou credito antes de cancelar o envio.");
         }
@@ -689,6 +688,18 @@ public class Contrato {
 
     public void validarExclusao() {
         validarRascunho();
+    }
+
+    /**
+     * Bloqueio de cancelamento de envio apenas quando ha dinheiro recebido.
+     *
+     * <p>Entrada/saldo ISENTO continuam quitados para entrega, mas nao sao
+     * pagamento e nao devem impedir o cancelamento de um envio ainda sem
+     * recebimento.
+     */
+    public boolean possuiPagamentoRecebido() {
+        return (pagamento != null && pagamento.possuiValorRecebido())
+                || (pagamentoFinal != null && pagamentoFinal.possuiValorRecebido());
     }
 
     public void adicionarHistorico(ContratoEventoTipo tipo, String detalhe) {

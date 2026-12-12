@@ -196,4 +196,15 @@ public class PagamentoEntrada {
     public boolean estaQuitado() {
         return status != null && status.estaQuitado();
     }
+
+    /**
+     * Diferente de {@link #estaQuitado()}, so considera recebimento efetivo.
+     * ISENTO e quitado para fins de galeria/entrega, mas nao representa
+     * dinheiro recebido e por isso nao deve bloquear exclusao.
+     */
+    public boolean possuiValorRecebido() {
+        return status == PagamentoStatus.CONFIRMADO
+                && valor != null
+                && valor.signum() > 0;
+    }
 }

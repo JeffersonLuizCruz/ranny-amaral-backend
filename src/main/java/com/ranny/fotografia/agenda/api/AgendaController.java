@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -67,9 +68,11 @@ public class AgendaController {
 
     @PostMapping
     @Operation(summary = "Cria uma reserva e congela as condicoes do pacote")
-    public ResponseEntity<AgendamentoResponse> criar(@Valid @RequestBody AgendamentoRequest request,
-                                                     UriComponentsBuilder uriBuilder) {
-        AgendamentoResponse criado = agendaService.criar(request);
+    public ResponseEntity<AgendamentoResponse> criar(
+            @Valid @RequestBody AgendamentoRequest request,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            UriComponentsBuilder uriBuilder) {
+        AgendamentoResponse criado = agendaService.criar(request, idempotencyKey);
         var location = uriBuilder.path("/api/v1/agenda/{id}").buildAndExpand(criado.id()).toUri();
         return ResponseEntity.created(location).body(criado);
     }

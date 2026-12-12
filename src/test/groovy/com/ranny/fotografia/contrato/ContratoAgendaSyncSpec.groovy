@@ -365,6 +365,36 @@ class ContratoAgendaSyncSpec extends Specification {
         JsonCorpo.mapa(resultado).codigo == "CONTRATO_COM_PAGAMENTO"
     }
 
+    def "cancela envio de contrato com entrada isenta e sem pagamento recebido"() {
+        given:
+        def modelo = Cenario.modelo(modeloRepository)
+        def cliente = Cenario.cliente(clienteRepository)
+        def pacote = Cenario.pacote(pacoteRepository)
+
+        def contrato = JsonCorpo.mapa(mockMvc.perform(post("/api/v1/contratos")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([
+                        modeloId         : modelo.id,
+                        clienteId        : cliente.id,
+                        pacoteId         : pacote.id,
+                        valorTotal       : 1000.00,
+                        valorEntrada     : 0.00,
+                        percentualEntrada: 0.00
+                ])))
+                .andExpect(status().isCreated())
+                .andReturn())
+
+        when:
+        def resultado = mockMvc.perform(post("/api/v1/contratos/${contrato.id}/cancelar-envio")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(JsonCorpo.json([motivo: "Reserva sem pagamento"])))
+                .andExpect(status().isOk())
+                .andReturn()
+
+        then:
+        JsonCorpo.mapa(resultado).statusAceite == "cancelado"
+    }
+
     def "cancelar envio recupera agendamento que foi cancelado pelo contrato"() {
         given:
         def modelo = Cenario.modelo(modeloRepository)
